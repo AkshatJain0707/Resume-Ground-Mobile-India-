@@ -1,0 +1,6 @@
+{
+  "name": "3D Clinical Lab Resume",
+  "description": "Interactive 3D clinical laboratory spatial resume foundation built with Three.js r160.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

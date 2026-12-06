@@ -1,0 +1,337 @@
+V3 PATCH. Where this conflicts with the earlier master context, THIS WINS.
+
+1) GAME FLOW STATE MACHINE (implement exactly):
+   LOBBY > MATCH_SEARCH > WAITING_AREA (optional, skippable) > AIRCRAFT > FREEFALL > PARACHUTE > LANDING > PLAY > FINALE > RESULTS > LOBBY
+   Recruiter Fast mode skips WAITING_AREA, AIRCRAFT, FREEFALL, PARACHUTE and LANDING (spawn at the plaza), but still shows the lobby. A "Skip intro" button is always visible after 2 seconds.
+
+2) WORLD SCALE: the playable map is now "Campus Island", about 640 x 640 m, with ocean to the horizon. Multiply every v2 zone coordinate and zone radius by 3. New zone centres (x,z):
+   Landing Plaza (0,0); Data Center (0,-165); Research Lab (-165,-30); Academy Library (165,-30); Innovation Control Room (120,-150); Trophy Pavilion (135,120); Teaching Hall (-135,-135); Skills Workshop (-135,120); Vault Bunker (0,195).
+   Data Freeze Zone radii: 210, 135, 75, 36 m. Pickup, combat and character scales stay as they are.
+
+3) AIRCRAFT: original twin-engine cargo plane "Mule-9". Cruise altitude 450 m, speed 42 m/s, route length about 1260 m (about 30 s), passing near the island centre with a random lateral offset of +/-80 m per match. The cloud deck lies between y = 300 and 420, below the aircraft.
+
+4) FREEFALL: horizontal speed 8 to 30 m/s, vertical speed 52 (belly-flat) to 78 (head-down dive) m/s. PARACHUTE: manual deploy allowed above 100 m, automatic deploy at 100 m, sink 5.5 m/s (braking) to 9 m/s (diving), horizontal 9 to 16 m/s.
+
+5) CHARACTER must be fully dynamic: layered animation graph (locomotion blend space, lean, aim offset, upper-body override, foot IK, hand IK, secondary motion, ragdoll), plus procedural poses for freefall, parachute hang, slide, mantle and vault.
+
+6) CAMERA must be driven by a Camera Director with layers (base rig, recoil, shake, bob, lean, landing dip, FOV, roll), a state-based preset table and a keyframed cinematic shot system. The camera never snaps; every transition uses critically damped springs.
+
+7) RENDER: a next-gen stack with filmic tone mapping, HDR bloom, GTAO, depth of field (lobby and cinematics only), camera-velocity motion blur (freefall and sprint), colour grading, vignette, film grain, atmospheric sky, clouds, ocean, volumetric-looking fog and light shafts. All with quality presets and automatic fallbacks.
+
+8) NOTHING PERSISTS: bullets, tracers, decals, shells, sparks, fragments, canopies, particles and timers must be pooled or time-limited and fully cleared on Replay. Game-time timers only (no setTimeout surviving a reset).
+
+9) Do NOT copy any commercial game's assets, UI art, audio or branding. Original names only. No employer logos.
+
+Reply only: "V3 patch applied." Do not write code yet.
+3. Prompts
+H1: Bullet, tracer, decal and shell system (fix the leftovers) [Neon]
+text
+TASK H1. Replace the entire bullet visual pipeline with pooled, time-limited systems and add a leak audit. Do not change gameplay stats.
+
+PROBLEM TO FIX: bullet marks, tracers, shell casings and sparks remain in the world after firing and accumulate. Find every place a Mesh, Sprite, Points or Light is created per shot and replace it with a pool.
+
+1) TRACERS (combat/Tracers.js): one InstancedMesh of 64 thin quads (camera-facing around the travel axis). Each tracer has start, end, speed 300 m/s, head length min(distance, 5 m), tail fading, lifetime = distance/speed (cap 0.35 s). Additive gradient texture generated on a canvas (bright head, soft tail), colour from the weapon config. Every frame, move the head along the path; when the head reaches the end the instance is released (scale set to 0) and returned to the pool. Never create objects per shot. Fire a tracer for about every 2nd round at full auto.
+2) IMPACT DECALS (combat/Decals.js): pooled quad meshes, 48 desktop / 24 mobile. Orient to the hit normal, offset 0.012 m along it, polygonOffset on, depthWrite off. A per-material atlas drawn on canvas: concrete (dark pit with dust ring), metal (dent with a short emissive spark glow that fades in 0.4 s), glass (radial crack), wood (splinter). Lifetime 10 s then a 1 s fade, oldest recycled when the pool is full. DO NOT place decals on skinned, dynamic or fragment meshes. Each decal is parented to its destructible; when that destructible is destroyed or hidden, its decals are released immediately.
+3) IMPACT BURSTS: a single pooled particle system (64 particles) reused for sparks, dust and glass chips with per-material colour, velocity, gravity and 0.35 s lifetime. A short pooled light flash (max 2 lights total, 1 frame each).
+4) MUZZLE FLASH: 2 crossed sprites plus one pooled point light, visible for 1 frame; screen-space bloom picks it up. No persistent objects.
+5) SHELL CASINGS: pool of 24 small instanced meshes ejected from the ejection socket with a random velocity cone, 3 bounces with sound events, fade out after 1.5 s, then released.
+6) GAME-TIME TIMERS: replace every setTimeout/setInterval used by combat with a game-clock scheduler (core/Timers.js) that is cleared by Game.reset().
+7) LEAK AUDIT: in the Debug overlay show live counts of active tracers, decals, shells, particles and lights, and scene.children.length. Add window.__debug.auditCombat(): fires 200 rounds into walls, waits 12 s of game time, and asserts that tracers, shells and particles are 0, decals are at or below the cap, and scene.children.length is within +/-2 of the baseline.
+
+DONE WHEN: after holding fire for 10 s and stopping, nothing but capped, fading decals remains; auditCombat() passes; 5 consecutive Replays leave counters at zero; frame rate is not affected; no console errors.
+L1: BGMI-style lobby scene (character standing centre-stage) [Hydrogen]
+text
+TASK L1. Build the LOBBY scene as the first screen of the game. A separate LobbyScene (own scene, camera, lights, composer) rendering on the same canvas. It is disposed completely when the match starts.
+
+COMPOSITION: the character stands at the centre of the screen on a glowing hexagonal platform, in a mid-shot, like a competitive game lobby.
+
+1) STAGE: 
+   - hexagonal platform radius 1.4 m, height 0.12 m, with an emissive cyan rim that pulses slowly (0.4 Hz) and thin animated light streaks that run around the edge;
+   - a large glossy dark floor disc (radius 14 m) with a reflection of the platform and character (use a cheap blurred planar reflection or a mirrored low-res render target; fall back to a gradient reflection on Low);
+   - backdrop: a huge dome with a vertical dusk gradient (near-black navy to magenta glow at the horizon), a distant campus skyline made of instanced boxes with randomly lit windows, soft bokeh light discs scattered in the far field, a faint grid horizon;
+   - floating holographic hex glyphs and data rings orbiting slowly around the platform at low opacity;
+   - dust motes (200 particles) drifting through the light cone; slight film grain.
+2) LIGHTING: key light warm white from above-front (intensity 2.2, soft shadow onto the platform), cyan rim light from behind-left (intensity 3.0), magenta rim light from behind-right (intensity 2.6), a faint fill so shadows are never pure black, and a volumetric spotlight cone mesh from the ceiling (additive gradient shader with noise scrolling) so the beam is visible.
+3) CAMERA: FOV 32 degrees, position (0.5, 1.45, 3.7), look-at (0, 1.15, 0). Depth of field: focus distance 3.7 m, aperture small, so the character is sharp and everything beyond 6 m is softly blurred (BokehPass or a custom 2-pass blur). Parallax: the camera drifts up to +/-0.18 m horizontally and +/-0.08 m vertically following the pointer (desktop) or the gyroscope/touch drag (mobile), critically damped (response 0.25 s). A slow breathing sway: +/-0.01 m, 0.15 Hz.
+4) CHARACTER IDLE BEHAVIOUR (uses the character system from C1 and C3):
+   - base loop: Breathing Idle with weapon in low-ready pose (QS-7 held low across the chest);
+   - every 8 to 14 s (random) play one fidget (weight shift, look left and right, check the left-forearm tablet, adjust backpack strap), blended in and out over 0.3 s;
+   - coat tails, hair, backpack antenna, tablet glow and the QUERY-BOT drone are visibly alive (secondary motion on);
+   - drag horizontally on the character to turntable-rotate it with inertia (friction 3.0), snapping back to front-facing after 3 s of no input;
+   - tap on the character plays a random emote (3 variants) with a flash of rim light;
+   - eyes/visor glow pulses gently.
+5) ENTRANCE: on load, a 1.8 s intro: black fade-in, the platform rim lights up in sequence, the spotlight cone fades up, the character is already standing, the camera pushes in from FOV 40 to 32.
+6) AUDIO: a low synthesised ambient pad (A minor), a faint electrical hum, soft UI sounds on interaction. Music starts only after the first user gesture.
+7) PERFORMANCE: Low preset removes DOF and reflections; mobile caps particles at 80; target 60 fps desktop, 45 fps mobile.
+
+DONE WHEN: the first frame looks like a polished game lobby with the character centred on the platform; the camera parallax and DOF are visible; fidgets play every 8 to 14 s; drag-rotate works with inertia; no console errors.
+L2: Lobby UI, customisation and match flow [Hydrogen]
+text
+TASK L2. Build the lobby HUD overlay (HTML/CSS over the canvas) and the match-start flow. Layout like a competitive mobile game lobby (original art and names).
+
+LAYOUT (landscape; compact version for portrait):
+- TOP-LEFT: profile card: avatar circle, name "Dr. Akki", rank badge, XP bar (reads State), level number.
+- TOP-RIGHT: Data Chips counter (currency from loot), buttons: Settings, Sound, Classic Resume (always visible).
+- LEFT: squad panel with 4 slots. Slot 1 is the player (portrait, name, rank). Slots 2 to 4 show "Invite a recruiter" as disabled cards with a lock icon and a tooltip "Teammates coming soon". A small QUERY-BOT companion chip is shown under slot 1.
+- CENTRE: the 3D character (nothing overlaps the head or torso).
+- BOTTOM-LEFT: news ticker cycling 4 highlights from Content.json (AIR 08 NIPER JEE 2024, 3 book chapters and 2 reviews published, 5 agentic AI projects built, M.S. (Pharm.) 9.9 CGPA), sliding in and out every 4 s.
+- BOTTOM-CENTRE: buttons: Customise, Resume Cards (tray of the 7 sections, locked until resolved), Weapon (preview of the QS-7).
+- BOTTOM-RIGHT: a large START button with a glowing pulse, with a segmented mode selector above it: Recruiter Fast | Explorer | Challenge, each with a one-line description and an estimated time.
+MICRO-INTERACTIONS: UI elements slide in with 60 ms stagger; buttons scale to 0.96 on press with a haptic tick (navigator.vibrate when available) and a UI blip; the START button breathes (scale 1.0 to 1.04, 1.2 s).
+CUSTOMISE PANEL: slots Coat colour (white, graphite, teal), Visor colour (cyan, magenta, gold), Backpack antenna bead colour, Boot sole colour. Changes update the 3D character live. Save with localStorage in try/catch.
+MATCH FLOW: pressing START plays: UI slide-out (0.3 s) > a "Gathering data..." overlay with a ring loader and a rotating tip (2.5 to 4 s, with a Skip button) > a "Match found" flash with the mode name > a white-flash transition (0.25 s) > next state (WAITING_AREA for Explorer/Challenge, PLAY at the plaza for Recruiter Fast).
+ACCESSIBILITY: all UI is real DOM, focus order top-left to bottom-right, aria-labels, WCAG AA contrast, 44 px touch targets, reduced-motion respected (no parallax, no breathing animation on buttons).
+
+DONE WHEN: the lobby looks and behaves like a game lobby; customisation updates the character live and persists; START leads into the flow with Skip working; layout fits 360 x 640 portrait and 1920 x 1080; no console errors.
+W1: Waiting area (optional, skippable) [Hydrogen]
+text
+TASK W1. Build a small WAITING_AREA island plaza (80 x 80 m) used for 25 s before the aircraft, for Explorer and Challenge modes.
+- The player can run and jump freely, with weapons enabled against 6 target dummies (hex-shaped holo-targets that flash and reset). Dummies are tied to resume skills for fun ("Python", "SQL", "n8n", "Power BI", "RAG", "Agentic AI") and show the label when hit.
+- A countdown "Boarding in 25" at the top-centre, a Skip button, a distant aircraft silhouette that lands on a runway at 10 s and a ramp that opens.
+- At 0 s: fade to the aircraft interior (A2).
+- Same HUD and controls as gameplay, tutorial hints from QUERY-BOT.
+DONE WHEN: the player can practise movement and shooting, targets reset, the countdown and Skip work, and the transition into the aircraft is smooth with no console errors.
+A1: Island macro world, ocean, sky and clouds (this is why the plane view was vague) [Hydrogen for setup, Neon for terrain LOD]
+text
+TASK A1. Build the macro world so the aircraft view and the freefall view look spectacular and the map is readable from 450 m altitude.
+
+1) ISLAND TERRAIN:
+   - playable island about 640 x 640 m, irregular coastline (domain-warped radial falloff plus simplex noise), height 0 to 18 m with flatter pads under zones, cliffs on one coast, sandy beaches on the others;
+   - chunked terrain: 10 x 10 chunks of 64 m, three LODs per chunk (65x65, 33x33, 17x17 vertices) selected by distance (60 m, 160 m), with skirts to hide cracks and geomorphing or blend to avoid popping;
+   - a far-terrain ring (low-poly, 4 km radius) with distant hills and a mountain silhouette so the horizon is never empty;
+   - terrain shader: splat blend of grass, dirt, rock, sand and concrete by slope and height, triplanar projection on cliffs, macro colour variation noise, a subtle wetness near the shore, and baked ambient occlusion in vertex colour.
+2) OCEAN: a large water plane to 6 km with a Gerstner-wave shader (4 waves), depth-based colour (shallow turquoise to deep navy), fresnel sky reflection, foam where the water meets the shoreline (depth-based), sun/moon glitter, fog fade to the horizon. Cheap fallback on Low: a flat reflective plane.
+3) SKY: an atmospheric scattering sky dome (Rayleigh and Mie) at a golden-hour dusk setting: sun just above the horizon, orange to magenta to deep blue gradient, stars fading in at the zenith. Generate a PMREM environment map from it for reflections. A time-of-day parameter exists in config (dusk by default).
+4) CLOUDS: two layers: (a) a low cloud deck between y = 300 and 420 m, built from about 400 large soft billboard puffs (instanced, sorted, with a depth-faded soft-particle shader and lit by the sun direction with a bright silver lining) with gaps so the island is visible through them; (b) high thin cirrus on the sky dome with slow scrolling. Crossing the low deck must fade the camera into white fog with a short whiteout.
+5) LANDMARK BEACONS: each of the 9 zones gets a tall, thin additive light beam (cylinder, vertical gradient, soft pulse) in its colour, visible from the air, and a pulsing ring on the ground. Beams fade when that landmark is resolved.
+6) FAR BUILDING IMPOSTORS: zone buildings switch to simple lit silhouettes beyond 150 m (merged low-poly with emissive window strips).
+7) Atmosphere between you and the island: height-dependent fog density and a haze colour matched to the horizon so depth reads clearly from 450 m.
+8) Performance: instancing and merging everywhere, zone-based culling, a hard cap of 150 draw calls on mobile Medium.
+
+DONE WHEN: from 450 m the island silhouette, coastline, ocean, cloud deck and coloured landmark beacons are clearly readable; descending through the cloud layer produces a brief whiteout; chunk LODs change without visible popping or cracks; frame rate holds budget; no console errors.
+A2: Aircraft and the flight cinematic [Neon]
+text
+TASK A2. Build the AIRCRAFT state: a cinematic flight over Campus Island ending at the jump door.
+
+1) MODEL: an original twin-engine cargo aircraft "Mule-9": fuselage, high wings with two propeller engines (spinning blur discs plus real blades), tail, landing gear retracted, navigation lights (red left, green right, white strobe tail), a visible open side door, an interior cargo bay (bench seats, cargo netting, hanging straps, caged ceiling lights, a jump light box above the door). Procedural/primitive fallback if the GLB is missing. PBR materials.
+2) FLIGHT: spline path across the island at 450 m, 42 m/s, about 30 s. Add subtle motion: roll +/-2 degrees and pitch +/-1 degree using Perlin noise, plus brief turbulence bumps (random 1.5 s events every 6 to 10 s) that shake the camera and rattle interior objects.
+3) CINEMATIC SHOT LIST (keyframed camera system, see V1; every cut uses a 0.25 s whip or dissolve):
+   - 0.0 to 3.5 s: establishing shot, ground-up wide looking at the aircraft crossing the sky over the clouds, slow tilt following it, FOV 28.
+   - 3.5 to 8.0 s: chase camera behind-right of the aircraft (offset (6, 2, -14) m), FOV 45, showing the wings flex, engine heat shimmer, contrails and the island ahead with glowing beacons.
+   - 8.0 s onward: cut to the INTERIOR DOOR CAMERA: behind and slightly left of the character standing at the open door, FOV 60, handheld sway (0.6 Hz, +/-0.01 m), wind buffeting. Control passes to the player: they can look around freely within limits.
+4) JUMP WINDOW: the jump light turns from red to green when the aircraft is within 40 m of the island coast; a countdown "Jump zone open" appears; the route and a landing target marker show on the minimap and the big map; the player can set a ping that shows as a beam from the air.
+5) JUMP INPUT: Jump button or Space (or the on-screen Jump) makes the character run to the door and leap (0.8 s animation) with an outward impulse; if not jumped by the end of the route the player auto-jumps with a countdown.
+6) HUD: altitude, speed, distance to the jump zone, "Press JUMP", target distance, minimap showing the route line, Skip intro button.
+7) AUDIO: engine roar with propeller beat (two detuned low oscillators with tremolo), wind through the door (filtered noise, volume rising near the door), cargo rattle, jump light beeps (three short beeps then one long), muffled when the camera is outside, clear when inside.
+8) PARTICLES: wind streaks at the door, floating dust inside, contrails, engine exhaust shimmer.
+
+DONE WHEN: the exterior chase shot clearly shows the island, clouds, ocean and beacons; the cut to the door camera is smooth; the jump light and countdown work; the player can jump at any point inside the zone, and auto-jump triggers at route end; no console errors.
+A3: Freefall [Neon]
+text
+TASK A3. Build the FREEFALL state.
+
+PHYSICS (kinematic, not Rapier):
+- On jump the character inherits the aircraft velocity (42 m/s forward) which decays with a half-life of 1.2 s toward the freefall velocity.
+- Dive amount d in [0,1] comes from look pitch: looking at the horizon = 0 (belly-flat), looking straight down = 1 (dive). Smooth d with a spring (0.25 s).
+- Target vertical speed = lerp(52, 78, d) m/s; target horizontal speed = lerp(8, 30, d) m/s; both approached with exponential smoothing (k = 1.5). Horizontal direction follows camera yaw plus the move stick for fine steering (+/-6 m/s lateral).
+- Show altitude in metres, vertical and horizontal speed, and the distance to the ping/landing target.
+POSE (procedural, layered on a skydive base clip):
+- belly-flat: arms spread wide and slightly bent, legs apart, back arched; dive: arms swept back along the body, legs together, torso pitched toward vertical. Blend by d.
+- the character rolls (banks) up to 35 degrees into lateral steering.
+- coat tails, hair and backpack antenna switch to a high-wind parameter set (stiffness down, wind force up, with random gusts).
+CAMERA (see V1):
+- behind and above the character (offset (0, 2.2, 5.5) m), looking slightly down at the island; FOV widens from 82 to 105 with speed; slight lag so the character appears to push against the air;
+- roll follows the body bank at 40 percent;
+- radial motion blur and speed lines scale with speed above 55 m/s;
+- edge chromatic aberration at high speed;
+- crossing the cloud deck (y = 420 to 300): the camera fades into white fog for about 1 s, lens droplets run across the screen, the wind sound muffles and returns.
+AUDIO: wind roar: bandpassed noise whose volume and pitch scale with speed, plus a low rumble; cloth flutter; heartbeat-like low thump at the moment of the jump.
+HUD: altitude bar on the left, a "Deploy parachute" prompt at 200 m, a warning beep from 130 m, automatic deployment at 100 m, a landing target ring and distance.
+TRANSITION: pressing Jump (or reaching 100 m) triggers the parachute deploy (A4).
+
+DONE WHEN: freefall feels fast and controllable; belly vs dive visibly changes speed and reach; the cloud whiteout works; the coat flaps strongly; the pose changes with dive angle; deployment happens automatically at 100 m; no console errors.
+A4: Parachute (deploy, canopy, glide, flare, landing) [Neon]
+text
+TASK A4. Build the PARACHUTE and LANDING states with a real canopy.
+
+CANOPY: ellipsoidal ram-air canopy mesh (24 x 10 vertices) with a patterned emissive-accent fabric texture (generated on a canvas, original design in navy, white and cyan stripes with a magenta trim). Cloth is simulated with Verlet integration: the canopy shape is held by 12 suspension lines (distance constraints) from the canopy edge to the harness anchor above the character's shoulders; gravity and wind affect the trailing edge, and air pressure inflates the top by pushing vertices along their normals proportional to forward speed. Run the solver at 60 Hz with 3 constraint iterations; cheaper 1-iteration version on mobile.
+DEPLOY SEQUENCE (0.9 s):
+1) 0.00 s: a deploy sound (cloth snap + whoosh) and a camera shake of 0.6 trauma;
+2) 0.00 to 0.25 s: the pilot chute pops up, the canopy streams out as a long ribbon trailing above;
+3) 0.25 to 0.80 s: the canopy inflates with an overshoot (scale 1.15 then 1.0), the character is yanked upward (vertical velocity decays from 70 to 7 m/s via an ease-out curve, the pose changes from freefall to hanging);
+4) 0.80 s: wind roar fades to a calm hush, FOV eases from 105 to 70, the camera pulls back to (0, 2.8, 6.8) m and tilts up slightly so the canopy fills the upper quarter of the screen.
+GLIDE:
+- horizontal speed 9 to 16 m/s, sink 5.5 to 9 m/s: pushing forward = fast and steep, pulling back = brake and slow descent; the left/right stick banks the canopy up to 25 degrees and turns the character; yaw rate 40 deg/s at full bank;
+- the character hangs in a harness with a pendulum model: swing angle follows lateral acceleration with spring and damping, plus a gentle leg sway and the arms holding toggles;
+- minimap shows the landing target ring; a landing-accuracy bonus (+10 to +50 XP) within 10 m of the target;
+- other effects: wind whisper loop, canopy flutter on turns, light mist near the clouds, birds are not needed.
+FLARE AND LANDING:
+- at 6 m above the ground, an automatic flare: forward speed drops to 2 m/s, the canopy tilts back, a short brake sound;
+- on touchdown, speed above 6 m/s plays a landing roll animation (0.8 s) with a dust ring and a camera dip; otherwise a soft stand;
+- the canopy collapses (cloth falls) and fades over 2 s; its meshes and solver are disposed;
+- if the canopy hits a building or wall, it collapses early and the player falls the remaining height with a 0.4 s stumble (no damage).
+CONTROLS on all platforms: stick = steer, Jump = deploy/cut-away not needed, Crouch hold = brake. Camera free-look limited to +/-70 degrees.
+
+DONE WHEN: the deploy has a clear snap, overshoot and calm; the canopy deforms and banks believably; the pendulum swing is visible; the flare and landing are soft; the canopy is fully cleaned up; no console errors.
+A5: Transition into play [Hydrogen]
+text
+TASK A5. After LANDING, hand control to PLAY: run the controller on Rapier at the landing point, show a "Mission started" banner with the first objective, QUERY-BOT hint, reset the camera to the Follow rig smoothly (1 s), restore HUD elements, and start music (explore layer). Ensure that every aircraft/canopy resource has been disposed and the Debug overlay reports no growth in geometries or textures compared with before the flight.
+DONE WHEN: Replay from RESULTS to LOBBY to the next match repeats the entire sequence three times with no growth in memory counters; no console errors.
+C1: Character base and animation graph [Neon]
+text
+TASK C1. Rebuild the player character pipeline so it is dynamic and layered.
+
+ASSET REQUIREMENTS: humanoid skeleton (Mixamo naming: mixamorigHips ...). LOD0 about 25k triangles, LOD1 about 12k for mobile, 2048 x 2048 PBR textures (BaseColor, Normal, ORM, Emissive); separate meshes for coat, backpack, hair, tablet and visor so they can be driven independently. Fallback: a primitive version built in code.
+MATERIALS: custom character shader on top of MeshStandardMaterial: wrap lighting on skin (soft terminator), fresnel rim light tinted cyan on the left and magenta on the right, an emissive pulse on the visor/badge/soles (0.6 Hz), micro normal detail on fabric, and a subtle ambient occlusion from vertex colour. The character must read clearly against dark and bright backgrounds.
+
+ANIMATION GRAPH (AnimationGraph.js), evaluated every frame in this order; each layer has a weight and a bone mask:
+ 1. Locomotion blend space (full body) - 2D (speed x signed direction) with clips: idle, walk (4 directions), run (4 directions), sprint, crouch idle and walk (4 directions).
+ 2. Lean layer (additive procedural) - rotates pelvis and spine to bank into acceleration and turns (max 8 degrees on the ground, 12 degrees at sprint).
+ 3. Aim offset (procedural spine/neck/head look-at) - distributes the aim direction across spine 30 percent, chest 30 percent, neck 15 percent, head 25 percent, with 0.08 s smoothing; the eyes/visor glow follows.
+ 4. Upper-body override layer (masked from the spine up) - fire, reload, melee, interact, hit flinch (additive), weapon switch.
+ 5. IK layer - foot IK (C2) and left-hand IK (C4).
+ 6. Secondary motion layer (C3) - cloth, hair, antenna, tablet.
+ 7. Physics layer (C5) - ragdoll on death.
+STATE: expose graph.setParam(name, value) and graph.trigger(name); log the active state names on the F2 debug overlay. Crossfade defaults 0.2 s, with per-transition overrides.
+SPECIAL POSES (procedural, blended on top of base clips): skydive (A3), parachute hang (A4), slide, mantle, vault, lobby idle variants.
+
+DONE WHEN: the character feels alive when standing (breathing, weight shift) and moving; layers do not fight each other (shooting while running keeps the legs running); the debug overlay shows layer weights; no foot sliding visible at walk speed; no console errors.
+C2: Locomotion polish: foot IK, turn-in-place, slide, mantle, vault, prone, peek [Neon]
+text
+TASK C2. Implement advanced locomotion.
+
+1) FOOT PLACEMENT IK: for each leg, raycast from knee height (0.5 m above the foot) down 1.1 m; solve a two-bone IK analytically (law of cosines for the knee angle, pole vector forward) so the foot sits on the surface, with the foot rotated to the ground normal (max 25 degrees); the pelvis drops by min(leftOffset, rightOffset) smoothed at 12 Hz; disable IK while airborne, sliding or sprinting above 6 m/s.
+2) FOOT PHASE SYNC: sync walk and run clip phase to the actual speed so there is no sliding: playbackRate = actualSpeed / clipDesignSpeed, clamped 0.6 to 1.4.
+3) STARTS AND STOPS: a 0.15 s accelerate/decelerate blend, a start-lean and a stop-skid when braking from sprint (small dust).
+4) TURN IN PLACE: when the body yaw differs from the aim yaw by more than 75 degrees while idle, play a 90-degree turn clip (0.35 s), body rotation driven by the clip.
+5) SLOPE: tilt the body up to 15 degrees along the ground normal while keeping the head level.
+6) CROUCH AND PRONE: crouch height 1.1 m, prone height 0.55 m (capsule), speeds 1.8 and 1.0 m/s, transition clips 0.3 s, camera height changes with a spring; cannot stand under low ceilings.
+7) SLIDE: sprint plus crouch starts a slide of 0.9 s: initial speed 8 m/s decaying with friction, capsule height 0.9 m, slide clip with dust trail and a camera lower plus roll of 3 degrees.
+8) MANTLE AND VAULT: forward raycasts at knee and head height detect obstacles. Height up to 1.3 m: vault (hand on top, leg swing, 0.55 s) along a Bezier path; 1.3 to 2.0 m: mantle/climb (0.9 s). Collisions are disabled during the move; the player cannot be damaged; the camera follows with extra smoothing; sound events at hand-contact and landing.
+9) JUMP: running jump has forward lean and a tuck; landing from above 9 m/s speed plays a landing roll (0.7 s) with a camera dip and dust ring; below that, a soft knee-bend land.
+10) PEEK/LEAN: left and right lean (hold Z and X on desktop, on-screen buttons on mobile): upper body roll +/-20 degrees and camera lateral offset +/-0.4 m with a 0.12 s ease; only when not sprinting.
+11) CAMERA hooks: expose events for the camera director (landing, slide, vault, lean).
+
+DONE WHEN: feet do not slide or float on stairs and slopes; slide, vault, mantle and prone all work without trapping the player; the character never clips through walls during vault; the debug overlay shows IK offsets; no console errors.
+C3: Secondary motion (coat, hair, antenna, tablet, drone) [Hydrogen config, Neon solver]
+text
+TASK C3. Create Secondary.js, a bone-chain physics solver for cloth and accessories. Use Verlet integration with distance constraints, running at 60 Hz, with sphere/capsule colliders attached to the body (torso, thighs, upper arms) to stop the coat from passing through.
+
+CHAINS (all configurable in Secondary.config.js):
+- coat tails: 2 panels (left and right) x 4 segments each, stiffness 0.6, damping 0.92, gravity 9.8, wind influence 0.7;
+- coat collar: 3 segments, stiffness 0.8;
+- hair: 3 segments on the back and 2 on the sides, stiffness 0.7, damping 0.94;
+- backpack antenna: 1 spring bone with a glowing bead, frequency 5 Hz, damping 0.25;
+- tablet: a small spring offset so it bounces when running and glows brighter in the lobby;
+- straps: 2 short chains on the backpack.
+BEHAVIOUR:
+- inherit the character's velocity so coat tails trail behind when running, swing when turning and settle when stopping;
+- wind: base wind vector (0.3, 0, 0.1) with 0.2 Hz gust noise; scale by 3 in freefall and 1.5 under a canopy;
+- sprint and slide increase the flutter; landing causes a vertical bounce;
+- teleports (respawn) reset all chains to rest to avoid explosions;
+- clamp maximum segment length stretch to 5 percent.
+QUERY-BOT drone: a spring-follow companion (critically damped, ts=0.35 s) hovering at a shoulder offset (-0.6, 1.9, -0.2) that orbits slowly in idle, banks into turns, scans nearby loot with a small beam, points at the nearest objective, and hides behind the character when entering the plane door.
+LOD: Low preset disables hair and straps; mobile uses 2 constraint iterations.
+
+DONE WHEN: the coat visibly trails and settles; the antenna wobbles; hair and straps move; no explosions or jitter after teleports; the drone feels alive; cost under 0.5 ms per frame on desktop; no console errors.
+C4: Weapon handling [Neon]
+text
+TASK C4. Make weapon handling feel physical.
+
+- SOCKETS: right-hand grip socket, left-hand foregrip socket, muzzle, ejection port, sight; rifle holster on the upper back, pistol on the right hip.
+- LEFT-HAND IK to the foregrip, with a clean 0.12 s blend when reloading (left hand moves to the magazine socket, pulls the magazine, inserts a new one, racks the bolt).
+- POSES: low-ready (idle), high-ready (moving), hip-fire, ADS (rifle shoulders 0.15 s), sprint (weapon tilted down and across the body), crouch ADS.
+- PROCEDURAL SWAY: weapon lag behind look direction using a spring (stiffness 90, damping 14), vertical bob while moving (amplitude 0.01 m walking, 0.02 m sprinting, scaled by speed), idle breathing sway (0.2 Hz, 0.004 m).
+- RECOIL: a spring-driven kick on the weapon (back 0.04 m, up 3 degrees) plus camera recoil (v2 pattern); recovery over 0.25 s; ADS halves the visual kick.
+- RELOAD: tactical reload 2.0 s and empty reload 2.3 s with audio cues (mag out, mag in, bolt) and the HUD ring; cancel on weapon swap with a 0.2 s blend.
+- SWITCH: holster animation 0.3 s, draw 0.3 s, crossfaded with the upper-body layer.
+- INSPECT: pressing H in the lobby or while idle for 10 s plays a weapon inspect animation (twirl, glance at the sight).
+- WEAPON HOLO SIGHT: the QS-7 shows a small emissive reticle, its barrel strip pulses with the fire rate, the heat glow rises with sustained fire and cools in 3 s.
+- MUZZLE FLASH and SHELLS use H1 pools.
+
+DONE WHEN: weapons visibly sway, bob and kick; left-hand IK stays on the foregrip while running; reload and switch animations look correct; ADS is smooth; no console errors.
+C5: Hit reactions, ragdoll, emotes [Neon]
+text
+TASK C5.
+- HIT REACTIONS: directional additive flinches (front, left, right, back) over 0.25 s scaled by damage; a stagger step when damage exceeds 25; a screen-edge red flash and a directional indicator; controller vibration on gamepad.
+- DEATH: on 0 health, convert the character into a Rapier ragdoll with 11 capsule bodies (pelvis, spine, head, upper and lower arms, upper and lower legs) with joint limits, an initial impulse from the last damage direction, the camera switching to a slow orbit; after 3 s fade out and respawn at the last checkpoint with half health; ragdoll bodies are removed and pooled.
+- EMOTES: radial wheel (hold Z on desktop, long-press the emote button on mobile) with 6 emotes (wave, victory pose, tablet flourish, salute, dance, point at the objective). Emotes cancel on movement input, and play during the lobby and finale.
+- VICTORY: in the finale the character plays the victory pose with confetti and the camera orbits.
+
+DONE WHEN: reactions read clearly from every direction; ragdoll is stable and cleaned up; emotes cancel correctly; respawn is clean; no console errors.
+V1: Camera Director (the missing piece for "the view") [Neon]
+text
+TASK V1. Replace the camera rig with a Camera Director made of layers and a shot system.
+
+ARCHITECTURE: final camera = base rig + sum of layers. Layers (each with weight, spring and clamps): recoil, trauma shake, head bob, lean/roll, landing dip, speed FOV, ADS zoom, state offset, look-ahead, collision push-in.
+STATE PRESETS (offset in metres relative to the pivot at the head, FOV in degrees; transitions use a critically damped spring with a response time):
+ | State | Offset (x, y, z) | FOV | Response |
+ | Lobby | cinematic fixed rig (L1) | 32 | 0.25 s |
+ | Aircraft interior | (0.4, 0.3, 2.2) | 60 | 0.3 s |
+ | Freefall | (0, 2.2, 5.5) | 82 to 105 | 0.35 s |
+ | Parachute | (0, 2.8, 6.8) | 70 | 0.5 s |
+ | Idle/walk | (0.6, 0.35, 3.2) | 70 | 0.25 s |
+ | Sprint | (0.5, 0.3, 3.6) | 76 | 0.3 s |
+ | Crouch | (0.6, -0.1, 2.9) | 70 | 0.25 s |
+ | Prone | (0.5, -0.5, 2.6) | 68 | 0.25 s |
+ | ADS rifle | (0.45, 0.2, 1.4) | 45 | 0.15 s |
+ | Slide | (0.5, -0.3, 3.0), roll 3 degrees | 78 | 0.2 s |
+ | Vehicle | (0, 0.8, 5.5) | 78 to 90 with speed | 0.4 s |
+SHAKE: trauma model. shake = trauma^2; displacement and rotation come from 2D Perlin noise sampled at 25 Hz; trauma decays at 1.1/s; sources: gunfire 0.05 per shot, damage 0.3, explosion 0.8, landing 0.25 to 0.5, parachute deploy 0.6, turbulence 0.3.
+LANDING DIP: camera drops proportional to fall speed (up to 0.35 m) and recovers over 0.4 s with a small overshoot.
+LOOK-AHEAD: shift the pivot slightly toward the movement direction (0.2 m at sprint).
+COLLISION: sphere cast from pivot to camera with 0.2 m radius; pull in on hit, ease out at 6 m/s; fade the character to 40 percent opacity if the camera is closer than 0.8 m.
+SHOT SYSTEM: a JSON-driven cinematic player: each shot has keyframes {t, position, lookAt, fov, roll, ease}, supports spline paths, whip transitions (0.25 s with motion blur), handheld noise, letterbox bars (2.39:1) and per-shot DOF focus. Used by the lobby entrance, aircraft, freefall start, finale and results.
+ACCESSIBILITY: reduced-motion mode disables shake, FOV kick, roll and bob.
+CONFIG: all presets in Camera.config.js so tuning needs no code changes.
+
+DONE WHEN: every state transition is smooth with no snapping; shake feels punchy but not nauseating; the camera never clips through walls; the cinematic player runs the aircraft and finale shots; no console errors.
+V2: Next-gen render stack [Neon]
+text
+TASK V2. Build the post-processing and shader stack with quality presets and fallbacks.
+
+PIPELINE (EffectComposer, HalfFloat render targets, linear workflow): RenderPass > GTAOPass (High and Ultra) > UnrealBloomPass (threshold 0.9 on emissive luminance, strength 0.8, radius 0.6) > DepthOfField (BokehPass, only in lobby and cinematics) > Camera-velocity MotionBlur (custom, 8 samples, only in freefall, sprint FOV kicks and whip transitions) > ColourGrade pass (3D LUT generated in code: teal in the shadows, warm highlights, lifted blacks, contrast 1.08, saturation 1.1, vignette 0.25) > Chromatic aberration (edge-weighted, strength tied to speed and damage, max 0.0025) > Film grain (3 percent) > SMAA > OutputPass (ACES filmic tone mapping, exposure 1.0, sRGB).
+EXTRAS:
+- auto exposure: sample average luminance on a 64 x 64 downsample and adapt exposure between 0.7 and 1.4 with a 1.5 s time constant (disabled on Low);
+- light shafts: a screen-space radial blur from the moon/sun when it is on screen (Ultra and High);
+- moon lens flare (Lensflare) with subtle ghosts;
+- screen-space reflection only on the lobby floor (planar), not global;
+- damage/heal feedback: red veins vignette below 30 percent health, cyan pulse on shield recovery, desaturation during respawn;
+- a heat distortion quad for explosions and engine exhaust;
+- a holographic shader (fresnel + scanlines + vertical glitch) for cards, targets and beacons.
+SHADERS (separate files): terrain splat, ocean, sky, cloud soft particle, grass wind, character skin and rim, holographic, decal, height fog injected via onBeforeCompile.
+PRESETS:
+ | Pass | Low | Medium | High | Ultra |
+ | MSAA/SMAA | MSAA 2x | SMAA | SMAA | SMAA |
+ | Bloom | off | on (half res) | on | on |
+ | GTAO | off | off | on (half res) | on (full res) |
+ | DOF | off | lobby only | lobby+cinematics | lobby+cinematics |
+ | Motion blur | off | off | on | on |
+ | Light shafts | off | off | on | on |
+ | Shadows | 1024, 40 m | 1024, 60 m | 2048, 80 m | 4096, 120 m |
+ | Resolution scale | 0.75 | 0.85 | 1.0 | 1.0 to 1.25 |
+Auto preset steps down under 40 fps and up over 58 fps, with 5 s hysteresis; every pass must degrade gracefully if unsupported (try/catch plus feature checks).
+
+DONE WHEN: the High preset looks cinematic (visible bloom on neon, soft ground contact, filmic contrast, depth haze); Low is clean and stable on a phone; toggling presets works live; no console errors.
+V3: Environment richness [Hydrogen]
+text
+TASK V3. Add environmental life without breaking the budget.
+- GRASS: GPU-instanced blades (up to 40k desktop, 12k mobile) with a vertex-shader wind sway and distance fade; patches only on grass-weighted terrain; bend away from the player.
+- TREES AND ROCKS: low-poly instanced palms and shrubs near the coast, rocks on cliffs, with a distance LOD and billboard impostors at 120 m.
+- PROPS PER ZONE: crates, barrels, benches, cables, cones, vending machines, antennas, with randomised placement from a seeded RNG and no overlap with colliders.
+- NEON SIGNS: flickering signs with canvas-texture labels (zone names), puddle decals with fake reflections near them.
+- FLAGS AND CLOTH: three campus banners with Verlet cloth waving in the wind.
+- AMBIENT PARTICLES: fireflies/dust motes, drifting fog sheets, spark bursts from damaged machinery inside the Data Center, steam vents in the Research Lab.
+- WIND SYSTEM: one global wind vector with gust noise driving grass, flags, coat, canopy and particles.
+- DISTANT LIFE: slow-moving lights of ships on the ocean, a lighthouse sweep beam, birds as simple instanced silhouettes.
+DONE WHEN: the landscape feels alive, wind is consistent across all systems, performance stays within budget, no console errors.
+V4: Lighting and atmosphere [Neon]
+text
+TASK V4. Create a lighting rig and time-of-day system.
+- PRESETS: Golden Dusk (default), Neon Night, Overcast Dawn. Each defines sun/moon direction and colour temperature, sky parameters, fog colour and density, hemisphere colours, bloom strength and LUT.
+- SHADOWS: a tight directional shadow frustum following the player with texel snapping, plus blob contact shadows for bots, loot and the QUERY-BOT; the aircraft casts shadows only during the cinematic.
+- LOCAL LIGHTS: a light pool (2 on mobile, 4 on desktop) that reposition to the nearest emissive sources (lamps, screens, muzzle flashes, explosions) so interiors glow.
+- INTERIORS: darker exposure inside buildings (auto exposure handles it), coloured light spill through windows, emissive strips guiding the way to each landmark.
+- ATMOSPHERE: height fog, light cones under lamps, ground haze layers, subtle god rays; underwater not needed.
+- OPTIONAL: neon-rain weather for Ultra with a ripple decal system on the ground.
+DONE WHEN: switching presets changes the whole mood coherently; i

@@ -1,0 +1,261 @@
+3. The phases
+
+Each phase has: Goal, Model, Prompt, DONE WHEN (measurable acceptance tests). Run them in order; test every phase before the next.
+
+Phase 0: Scaffold, loop, state, quality manager (Hydrogen)
+text
+PHASE 0. Create the Vite project with the folder structure from the Master Context.
+
+BUILD:
+1. package.json (pin three, @dimforge/rapier3d-compat, vite), vite.config.js, index.html with a full-screen canvas, a root HUD container, a loading screen and a start-screen container.
+2. core/Loop.js: requestAnimationFrame render loop plus a FIXED 60 Hz physics accumulator (max 5 substeps) with render interpolation; pause when the tab is hidden; delta clamped to 0.05.
+3. core/Events.js: tiny pub/sub with on, off, once, emit.
+4. core/State.js: single store (mode, phase, player stats, resolved queries, xp, rank, settings) with subscribe.
+5. core/Quality.js: presets Low, Medium, High, Ultra, Auto with config for resolution scale, shadow map size, shadow distance, SSAO on/off, bloom on/off, particle cap, draw distance, bot cap. Auto mode: sample FPS for 3 s, step quality down below 40 fps and up above 58 fps (with hysteresis, never faster than once per 5 s).
+6. core/Debug.js: FPS, frame time, draw calls, triangles, texture memory, heap size overlay toggled by backtick key; a console helper window.__debug.
+7. core/Assets.js: GLTFLoader with DRACOLoader and MeshoptDecoder, KTX2Loader, a manifest-driven loader with a progress callback, a fallback primitive when a model fails.
+8. core/Save.js: settings persistence with try/catch (works without storage).
+9. A WebGL context-loss handler that shows "Reconnecting graphics" and restores.
+10. Start screen with 3 mode buttons (Recruiter Fast, Explorer, Challenge) and a Classic Resume link. Nothing else yet: render an empty lit scene behind it.
+
+DONE WHEN: npm run dev shows the start screen over a rendered scene; FPS overlay works; switching quality presets changes resolution scale live; tab hidden pauses the loop; no console errors.
+Phase 1: World, campus, lighting, sky (Hydrogen, then Neon for optimisation)
+text
+PHASE 1. Build the Clinical Data Campus world.
+
+1. Terrain: 160 x 160 m, 128 x 128 segments, simplex-noise height of +/- 2 m, flattened pads under every zone (smooth blend), a grid-and-concrete shader/texture, perimeter cliffs with fog so the edge is invisible. A Rapier heightfield collider.
+2. Zones per the Master Context table. For each zone build a modular building or pavilion from instanced/merged primitives (walls, floor, roof, door gaps, windows with emissive strips), a themed interior with 3 to 6 cover objects, and neon trim in the zone colour. Add colliders (trimesh or boxes) for all static geometry.
+3. Roads between zones as dark ribbons with glowing lane lines; lamp posts (instanced) with emissive heads and at most 2 real point lights near the player (pool and reposition).
+4. Sky: procedural dusk gradient dome with stars and a large moon, PMREM environment map generated from it for reflections; a day/dusk/night toggle in the config (default dusk).
+5. Lighting: one directional "moon" light with a shadow map whose frustum follows the player (texel snapping to avoid shimmer), hemisphere fill. No other shadow casters.
+6. Fog: exponential height fog feel (scene.fog plus a fake low volumetric layer using a few large additive planes near the ground).
+7. Set dressing: instanced crates, barrels, benches, signboards with canvas-texture labels, scrolling holographic billboards. Use InstancedMesh everywhere, merge static meshes per zone.
+8. Spawn point tables in Zones.js for loot, bots and the parachute landing target.
+9. A debug free-fly camera on F1 to inspect the map.
+
+DONE WHEN: free-fly shows all 9 zones with recognisable silhouettes; no visible map edge; draw calls under 150 on Medium; stable 60 fps on desktop; shadows do not shimmer when moving; no console errors.
+Phase 2: Player controller and animation state machine (Neon)
+text
+PHASE 2. Player controller with Rapier KinematicCharacterController.
+
+1. Capsule collider (radius 0.35, height 1.7). Use the Rapier character controller with: offset 0.01, autostep (max height 0.4, min width 0.2), slope limit 45 degrees, snap to ground 0.3, slide against walls.
+2. Movement: camera-relative; walk 3.6, sprint 6.5, crouch 1.8 m/s; acceleration 25 and deceleration 30 (ground), 6 in air; gravity 20; jump with coyote time 0.1 s and jump buffer 0.1 s; crouch changes capsule height smoothly and cannot stand up under a low ceiling (raycast check); landing damage-free but plays a landing event with fall speed.
+3. Character model: load Mixamo GLB (fallback: the primitive Dr. Akki from the primitives builder if the GLB fails). Skeleton retargeted. Add the tablet prop on the left forearm and the QUERY-BOT drone.
+4. PlayerAnim.js: AnimationMixer with a state machine and 0.2 s crossfades:
+   Idle, Walk, Run, Sprint, CrouchIdle, CrouchWalk, JumpStart, Fall, Land, RifleIdle, RifleWalk, RifleRun, RifleCrouchIdle, RifleCrouchWalk, RifleFire (additive upper body), Reload (upper body mask), HitReact (additive), Interact, Emote, Dead.
+   Use a locomotion blend by speed (0 to 6.5) and an upper-body layer mask so shooting and reloading play while the legs keep running. Turn the body toward the aim direction when aiming, toward the move direction otherwise, with shortest-angle smoothing.
+5. Footsteps: emit events on foot-down frames with surface type (concrete, metal, glass) for Phase 12.
+6. Interaction system: a sphere sensor in front of the player finds the nearest interactable (loot, kiosk, vault, destroyable in Recruiter Fast). Emit prompt events for the HUD.
+7. Dead and respawn: at 0 health play Dead, fade, respawn at the last checkpoint (the last resolved landmark's plaza point) after 3 s with half health; never a hard fail, never lose progress.
+8. Debug: capsule gizmo, grounded flag, velocity vector, state name on the F2 overlay.
+
+DONE WHEN: character walks, sprints, crouches, jumps and lands without jitter; climbs 0.4 m steps but not 0.6 m; cannot stand up under low ceilings; animation transitions are smooth; no sliding when idle; no tunnelling through walls at sprint; no console errors.
+Phase 3: Camera rig, pointer lock, aiming (Neon)
+text
+PHASE 3. CameraRig.js: third-person over-the-shoulder.
+
+1. Spring arm: pivot at the character's head. Default local offset (0.6, 0.35, 3.2). Raycast from the pivot toward the desired camera position with sphere radius 0.2; pull the camera in on hit, ease back out at 6 m/s. Never allow the camera to enter geometry or the character's head.
+2. Look: yaw and pitch with pitch clamp -70 to +75 degrees. Desktop: Pointer Lock API, raw movementX/Y with sensitivity setting; Esc releases the lock and opens the menu. Mobile: drag delta in the right half of the screen, with sensitivity and acceleration curves. Gamepad: stick with dead zone 0.12 and response curve.
+3. ADS: smooth transition 0.15 s: offset moves to (0.45, 0.2, 1.4), FOV 70 to 45 (rifle zoom 1.6x), sensitivity multiplier 0.6, crosshair tightens, character faces the aim direction.
+4. Shoulder swap: mirror x offset with a 0.2 s ease (button Q/V or on-screen).
+5. Free-look: hold Alt; camera rotates without turning the character; releases back smoothly.
+6. FOV kick: +6 degrees while sprinting with 0.2 s ease; subtle head bob toggle in settings.
+7. Recoil: accept recoil impulses (pitch up, yaw random) from Weapon.js and recover at 12 degrees/s; shake from hits and explosions with a trauma model (shake = trauma squared).
+8. Aim ray: expose camera.getAimRay() for combat, and a "convergence point" (hit point, or 200 m ahead) so bullets visually leave the muzzle and converge on the crosshair.
+9. A cinematic mode API (setCinematic(path)) used by the airship intro and the finale.
+
+DONE WHEN: camera never clips through walls or the player; ADS and shoulder swap are smooth; sprint FOV kick is subtle; pointer lock enters and exits cleanly; looking feels responsive at 60 fps; no console errors.
+Phase 4: BGMI-style mobile controls (Hydrogen, review with Neon)
+text
+PHASE 4. Mobile controls and input abstraction.
+
+1. core/Input.js: a unified input layer that outputs a single intent object per frame: {move:{x,y}, look:{dx,dy}, fire, ads, jump, crouch, sprint, reload, interact, melee, swap, consumable, map, shoulderSwap}. Sources: keyboard and mouse, touch UI, Gamepad API (poll each frame). The most recently used source wins; hide touch UI on desktop automatically.
+2. ui/Joystick.js: dynamic left joystick (appears under the thumb anywhere in the left 45 percent of the screen), 140 px base, 60 px knob, analogue magnitude, dead zone 0.1, a "sprint lock" icon above it: dragging into it locks auto-sprint until released. Multi-touch safe (track pointer ids; never mix up fingers).
+3. Right half of the screen: look drag area (excluding buttons). Sensitivity sliders for camera, ADS and gyro.
+4. Buttons (BGMI-style layout, circular, semi-transparent, 56 to 72 px, haptic tick via navigator.vibrate when supported):
+   - Fire (large, right thumb) and a second Fire (left thumb, above the joystick), both hold-to-fire.
+   - ADS (scope) above Fire. Jump (right), Crouch (below Jump), Reload (above weapon), Weapon swap, Consumable use, Interact (appears only when something is near), Melee, Shoulder swap, Map, Settings, Hide-HUD.
+5. Optional gyro aim (DeviceOrientation, with the iOS permission prompt flow), toggled in settings, applies only while ADS or always (setting).
+6. Layout editor: Settings > Controls > Edit layout. Drag buttons, resize with a slider, adjust opacity 20 to 100 percent. Save to localStorage in try/catch. Reset button.
+7. Safe-area insets (env(safe-area-inset-*)) on every edge; landscape locked advice overlay in portrait ("Rotate your device for the best experience"), but portrait still works with a compact layout.
+8. Prevent page scroll, pull-to-refresh, double-tap zoom, text selection and the long-press menu on the canvas and controls.
+9. Aim assist (mobile only, strength setting): slows look sensitivity as the crosshair passes over a valid target and gives a gentle pull toward the weak point within 3 degrees.
+
+DONE WHEN: on a phone, move and look work with two thumbs at once; no stuck inputs after multi-touch; buttons respect safe areas; layout editor saves and restores; desktop shows no touch UI; gamepad works; no console errors.
+Phase 5: Weapons and combat (Neon)
+text
+PHASE 5. Weapon system.
+
+1. combat/Weapons.config.js with the stats from the Master Context (QS-7, PP-3, melee, EMP grenade). Weapon.js reads config only.
+2. Hitscan firing from the aim ray with the convergence-point trick; apply damage falloff; spread model: base hip spread + movement penalty (+60 percent sprint, +25 percent walk) + continuous-fire bloom that recovers over 0.4 s; ADS and crouch reduce spread; deterministic recoil pattern for the first 5 shots, random horizontal after.
+3. Visuals: muzzle flash sprite plus a 1-frame point light, tracer lines (instanced, fade 80 ms), shell ejection particles, impact sparks per material (metal sparks, glass shards, concrete dust), bullet-hole decals pooled (max 60), weapon camera kick.
+4. Ammo and reload: magazine and reserve, reload animation with cancel on swap, tactical vs empty reload times (2.0 vs 2.3 s), "RELOAD" prompt at 25 percent, auto-reload on empty trigger.
+5. Weapon slots: 1 rifle, 2 pistol, melee on F, grenade on G. Swap time 0.6 s with the animation gate.
+6. Damage system (combat/Damage.js): applyDamage(target, amount, source, weakPoint) emits events: hit-marker, weak-point marker, damage numbers (floating, pooled), player damage direction. Shield absorbs first.
+7. Weak points: bots have a glowing core hitbox; props have none.
+8. Cheat prevention is irrelevant, but add a rate-limit guard so fire rate cannot exceed config.
+9. Weapon viewmodel is the third-person character with the gun attached to the right hand (socket bone); create a gun model fallback from primitives if the GLB is missing.
+
+DONE WHEN: firing feels punchy with visible recoil, tracers and muzzle flash; spread grows when sprint-firing and tightens when ADS and crouched; reload, swap and auto-reload work; no memory growth after 1000 shots (pools reused); no console errors.
+Phase 6: Destructible resume landmarks (Neon)
+text
+PHASE 6. resume/Destructible.js and Stations.config.js.
+
+1. Each landmark is a Destructible with: id, hp, maxHp, mesh group, colliders, material list, damage-state hooks, onDestroyed callback, and a content reference (section id). Config-driven from Stations.config.js (HP table from the Master Context).
+2. Damage states: at 66 percent, sparks and flicker; at 33 percent, smoke plume (pooled sprite particles) and cracked emissive; per-landmark flavour (server rack LEDs go red and stutter, fume hood glass cracks and the flask pulses, bookshelf drops a few books, trophy cabinet glass spiderwebs, monitor wall screens glitch with scanline shaders, whiteboard ink bleeds, crates pop a panel).
+3. Destruction: remove the intact mesh and its collider, spawn 50 to 80 fragments as pooled InstancedMesh pieces driven by Rapier rigid bodies (or a lightweight custom integrator when over the cap), with impulse away from the hit point, lifetime 4 s then fade, a shockwave ring decal, a particle burst, screen shake, a slow-motion beat (0.35x for 250 ms), and a loot drop (Data Chip x3, 50 percent chance of an Audit Pack).
+4. Reveal: a holo-card rises from the debris centre, spins up into a world-anchored panel that then docks into the HUD card UI (Phase 13). The content text is NEVER rendered in 3D textures; it lives in HTML for accessibility.
+5. Recruiter Fast mode: pressing E (or tapping) within 3 m plays a scripted destroy (2.0 s) with the same effects and no HP.
+6. Damage from props' explosion can hurt the player? NO. Landmarks are never harmful.
+7. State: mark the landmark resolved, update OPEN QUERIES, emit events for the minimap, compass, feed and audio. Idempotent: destroying twice never double-counts.
+8. When all 7 are resolved: the vault unlocks (gold ring, lock lamp turns gold, beam to the sky visible from anywhere, a world-space ping on the minimap) and a notification fires.
+9. Replay support: reset() restores every landmark and clears fragments without a page reload.
+
+DONE WHEN: each landmark shows three damage states and shatters in its own style; fragments bounce and settle, then are pooled; resolved count is correct even with rapid fire; vault unlock beacon is visible from across the map; Recruiter Fast resolve works by E or tap; no memory growth after destroying all landmarks and replaying 3 times; no console errors.
+Phase 7: Glitch Drone AI (Challenge mode, Neon)
+text
+PHASE 7. ai/Bot.js, BotBrain.js, Spawner.js, Pathing.js.
+
+1. Glitch Drone: hovering hex-drone model (primitive fallback), HP 40, glowing red weak-point core, hover bob, banking when moving, propeller-free (anti-grav pulse light). Capsule sensor colliders, hit boxes: body and core.
+2. Navigation: a coarse navigation grid (2 m cells) generated from the static colliders in Nav.js, A* with path smoothing, path re-plan every 0.5 s, drones hover at 1.6 to 3 m height and avoid walls using raycast whiskers. Do not use a heavy navmesh library.
+3. BotBrain state machine: Patrol (waypoints around a zone), Investigate (go to last heard sound or last seen position, 6 s), Chase (keep 10 to 18 m from the player, strafe), Attack (fire plasma pulses with first-shot delay 0.8 s, 1.2 s interval, spread growing with distance, projectile speed 40 m/s so it can be dodged), Stunned (EMP, 3 s), Retreat (below 25 percent HP, find cover, 4 s), Dead.
+4. Perception: vision cone 100 degrees, 25 m, line-of-sight raycast with a 0.15 s reaction delay; hearing radius 12 m for sprinting, 6 m for walking, 20 m for gunshots (suppressors none); alert nearby drones within 15 m.
+5. Spawner: Challenge mode only, max 6 alive, spawn only out of the player's view at least 30 m away, waves of 2 to 3 every 45 s, difficulty scaling by resolved queries (accuracy down, health up). Drops: Data Chip 80 percent, Ammo Cell 40 percent, Audit Pack 20 percent.
+6. Fairness rules: drones never spawn within 40 m of the player's landing point, never inside the Vault Bunker, and stop spawning when the final query is resolved.
+7. Peaceful toggle in settings disables bots entirely in any mode.
+8. Death: the drone tumbles, sparks, explodes into 10 fragments, awards XP and plays the activity-feed line "Query-Bot: Glitch Drone cleaned".
+
+DONE WHEN: drones patrol, notice, chase and shoot with dodgeable projectiles; weak-point hits do double damage; drones never get stuck against walls for more than 3 s; stable 60 fps with 6 drones; Explorer and Recruiter Fast contain zero bots; no console errors.
+Phase 8: Loot, inventory and the full HUD (Hydrogen)
+text
+PHASE 8. Loot, stats and HUD (ui/Hud.js, Minimap.js, Compass.js, Feed.js, Map.js).
+
+1. world/Loot.js: pooled loot items with a hover/rotate animation, a glow colour per type, an outline pulse at 6 m, a label at 3 m ("Audit Pack: heal 40"), auto-pickup for chips and ammo within 1.8 m, manual pickup (E or tap) for others. Spawn tables from Zones.js plus bot drops.
+2. player/Inventory.js and Stats.js: health 100, shield 50, ammo per weapon, consumables with use times (Audit Pack 3 s, Shield Cell 2 s, cancel on damage or sprint), a 4-slot hotbar.
+3. HUD pieces (all HTML/CSS overlays using safe areas; positions adjust per mobile layout):
+   - Health and shield bars (bottom-left), with damage flash and low-health pulse.
+   - Ammo counter and weapon icons (bottom-right), reload ring.
+   - Crosshair that expands with spread; hit marker (white X), weak-point marker (gold X), kill confirmation.
+   - Damage numbers (pooled, floating, white or gold).
+   - Damage-direction indicator (red arc at screen edge pointing to the source).
+   - Minimap (top-right): circular canvas 130 px, player-rotating, markers: cyan diamonds (open queries), green ticks (resolved), gold star (vault when unlocked), red dots (bots within 40 m), yellow dots (loot within 25 m), a cone for the player's view, the zone circle in Challenge mode.
+   - Big map (button M or Tab): full-screen top-down render of the campus drawn on a canvas with zone labels, tap to place a ping (shows a beam and distance on the compass and minimap).
+   - Compass strip (top-centre): 0 to 360 degrees, N/E/S/W, markers for queries, vault, ping with distance in meters.
+   - Objective tracker (top-left): "OPEN QUERIES: N", the progress bar, and the nearest query name and distance.
+   - Activity feed (left, kill-feed style, max 5 lines, fades after 5 s): "Query-Bot: Server Rack resolved", "Glitch Drone cleaned (+30 XP)", "Rank up: Analyst".
+   - XP bar, rank badge, and a rank-up toast.
+   - Zone timer and phase warning (Challenge).
+   - Contextual prompts ("E: pick up Audit Pack").
+   - Hide-HUD button (screenshots), and a cinematic letterbox for the intro and finale.
+4. All HUD text is real DOM; every icon button has an aria-label; contrast meets WCAG AA.
+
+DONE WHEN: all HUD elements update correctly with game state; minimap rotates smoothly; map ping works; compass shows correct bearings (verify by walking toward a landmark); feed and damage indicator are accurate; no layout overlap on a 360 x 640 phone or a 1920 x 1080 desktop; no console errors.
+Phase 9: Airship drop, game flow, Data Freeze Zone, results (Neon)
+text
+PHASE 9. Game flow and modes.
+
+1. Flow: Loading > Start (mode select, settings, Classic Resume) > Briefing (10 s, skippable) > Drop (Explorer and Challenge) or Plaza spawn (Recruiter Fast) > Play > Finale > Results > Replay or Classic Resume.
+2. Airship drop (Parachute.js): a cinematic airship crossing the campus at 140 m; the player stands at the door; press Jump to leave. Free-fall with look-based dive angle (max 45 m/s), a landing-target beam, auto-deploy at 60 m (or press Jump), then glide (8 m/s forward, 4 m/s down) with steering, flare near the ground for a soft landing. Camera cinematic API for the first 4 s. Skip button after 2 s.
+3. Data Freeze Zone (Challenge only): phased shrinking safe circle per the Master Context, visible as a cyan dome wall with a glowing edge, a warning 30 s before each shrink with a sound cue and a compass marker, damage outside scaled by phase, the zone never covers the Vault Bunker's entrance in the final phase.
+4. Tutorial hints from QUERY-BOT, contextual and one-time ("Hold to sprint", "Aim with the right thumb", "Destroy the glowing landmark"), disabled by a setting.
+5. Finale: opening the vault triggers a 6 s cinematic: camera pull-back, door lifts, gold light floods, confetti, the text "DATABASE LOCKED: CLEAN SWEEP".
+6. Results screen: time, accuracy, headshots, bots cleaned, queries resolved, XP, rank, personal best (localStorage in try/catch). Buttons: Replay (full reset(), no reload), Switch mode, Classic Resume, Contact.
+7. A single Game.reset() restores everything: landmarks, loot, bots, zone, player stats, camera, audio, UI, particles, fragments.
+8. Pause menu (Esc or the settings button): resume, settings, switch mode, restart, Classic Resume.
+
+DONE WHEN: all 3 modes complete end to end; Replay works 3 times in a row with no leftover state; zone damage and warnings behave; no duplicate event listeners (verify the count in Debug); the airship intro can be skipped; no console errors.
+Phase 10 (optional): Hover Scooter vehicle (Neon)
+text
+PHASE 10 (optional). Vehicle.js: "Audit Scooter".
+
+1. A one-seat hover scooter spawned at the Landing Plaza and at 2 other spots. Enter and exit with E (0.5 s animation), the rider uses a seated pose.
+2. Physics: a Rapier dynamic body with a box collider, a raycast-suspension hover model (4 corners, target height 0.6 m, spring and damper tuned for stability), forward thrust 28 m/s2 up to 18 m/s, boost to 26 m/s for 2 s (cooldown 6 s), steering by yaw torque with speed-sensitive turn rate, drift via reduced lateral grip.
+3. Camera: wider offset and a speed FOV kick. Mobile: the left stick steers and accelerates, a boost button, an exit button.
+4. Damage: the scooter has 150 HP and takes 6 per bot pulse; at 0 it explodes harmlessly and respawns after 20 s. Driving over loot picks it up. The rider cannot shoot rifles but can use the pistol.
+5. Sound: a hum that pitches with speed.
+
+DONE WHEN: the scooter is stable (no flipping on ramps), entering and exiting never traps the player, it cannot leave the map, and performance is unchanged; no console errors.
+Phase 11: Next-gen visuals (Neon)
+text
+PHASE 11. Visual quality pass using EffectComposer, with presets and graceful fallbacks.
+
+1. Pipeline: RenderPass > GTAO/SSAO (High and Ultra only) > UnrealBloomPass (selective feel via emissive threshold, strength 0.7, radius 0.6) > custom ColorGrade pass (lift, gamma, gain, vignette 0.25, subtle chromatic aberration only when damaged) > SMAA > OutputPass (ACES filmic tone mapping, sRGB). Medium: bloom + SMAA. Low: no post-processing, MSAA only.
+2. Materials: convert key assets to MeshStandardMaterial/MeshPhysicalMaterial with roughness and metalness maps, emissive maps for neon, normal maps (KTX2). Environment reflections from the sky PMREM. Glossy floors use a cheap fake reflection: a mirrored low-res render target of emissive objects only, blurred and blended.
+3. Shadows: cascade-like: a tight directional shadow map (1024 mobile, 2048 desktop) following the player with texel snapping, plus blob contact shadows for bots and loot. Only the player, bots and landmarks cast shadows.
+4. Volumetrics hack: light shafts as additive cones under lamps, ground fog layers, and height fog via shader injection in key materials.
+5. Particles: soft-particle depth fade (sprite quads with depth texture on High/Ultra), pooled GPU-friendly instancing, spark trails, heat shimmer on explosions (distortion quad), motion-blur-lite (a radial blur on sprint at Ultra only).
+6. Damage and healing feedback shaders: red vignette with veins on low health, cyan pulse on shield recharge, desaturation on respawn.
+7. LOD: swap to cheaper meshes beyond 40 m (use mesh LOD from the GLBs or impostor quads), frustum culling, instancing for repeated props, texture streaming (load high-res only for zones near the player).
+8. Resolution scaling: dynamic with Auto quality, preserving UI crispness (UI is HTML).
+9. Provide a Graphics settings panel hooking all of the above.
+
+DONE WHEN: High preset looks cinematic and holds 60 fps on a desktop GPU; Medium holds 45+ fps on a mid-range laptop; Low is playable on a phone; the visuals degrade without errors when a pass is unsupported; no console errors.
+Phase 12: Audio (Hydrogen)
+text
+PHASE 12. Audio system, no copyrighted samples.
+
+1. audio/AudioBus.js: AudioContext created after the first user gesture; buses: master, music, sfx, ui, ambience, voice; sliders per bus; a limiter on master; mute toggle; muted by default on mobile until the player taps Start.
+2. Positional audio: PannerNode (HRTF) per source for bots, loot, props and the airship, with distance model tuned for the campus size and a listener bound to the camera.
+3. Synthesised SFX (Sfx.js) from oscillators and filtered noise: rifle shot (noise burst with a pitch-dropping sine thump), pistol, reload clicks, glass shatter, metal crash, spark crackle, footsteps by surface (concrete, metal, glass) with variation and speed scaling, jump/land thuds, pickup chimes, UI blips, hit-marker tick (different for weak point), damage grunt-free thump, drone hover hum with Doppler by relative velocity, plasma pulse, EMP, airship engine, parachute whoosh.
+4. Ambience: night wind, distant servers hum inside the Data Center, lab bubbling inside the Research Lab, crowd-free library hush.
+5. Adaptive music (Music.js): three synthesised layers (explore pad, combat rhythm, finale arpeggio) crossfaded by game state: explore by default, combat when a bot is alerted, finale on vault open. Tempo 96 BPM, key A minor, all layers beat-synced.
+6. Accessibility: visual captions for key audio cues (damage direction, reload, zone warning) toggled in settings; reduced-intensity audio mode.
+
+DONE WHEN: audio starts only after the Start tap; spatial panning is correct (a drone to the left sounds left); music transitions are smooth and beat-aligned; the mute toggle and bus sliders work; no audio nodes leak after Replay (check the context node count in Debug); no console errors.
+Phase 13: Resume content and the holo-card system (Hydrogen)
+text
+PHASE 13. Content integration (resume/Content.json, Cards.js, Classic.js).
+
+1. All text lives in resume/Content.json. Render with a holo-card system: when a landmark is resolved, a world-anchored panel appears and then docks as an HTML glassmorphism card (cyan border, 16 px+ text, scrollable, close with Esc or the X, focus trapped and returned on close). A "Resolved sections" tray lets the player reopen any card later (also from the pause menu).
+2. Use this data EXACTLY (no invention). Placeholders must render as disabled buttons:
+
+ SUMMARY (Briefing Kiosk): Akshat Sunil Jain. Associate Solution Architect | M.S. (Pharm.) | AIR 08 NIPER JEE 2024. Clinical data solutions, data engineering and enterprise analytics. Builds scalable, validated data pipelines and automates clinical data workflows with Python, Oracle SQL and metadata-driven processing. Pairs pharma domain expertise with AI-driven engineering.
+ EXPERIENCE (Data Center, "Clinical Data Engineering"): Associate Solution Architect, 2026 to present. Engineers clinical data solutions across operational data and audit-trail ecosystems using Python automation, Oracle SQL and metadata-driven processing; builds metrics, KPIs, BI dashboards and advanced analytics for validated data pipelines and reporting.
+ RESEARCH (Research Lab): Design and Synthesis of Pyridopyrimidine-Based Phospha-Flavone Analogs as Potential Antibacterial Agents, NIPER Mohali, 2025 to 2026. Scaffold hopping and pharmacophore optimisation; multi-step route development with Lewis acid-catalysed cyclisation; solvent, additive and temperature optimisation; characterisation by 1H NMR, 13C NMR and MS; proposed ADMET prediction and MIC studies.
+ PROJECTS (Innovation Control Room, 6 tabs):
+  PharmaOS (n8n, PostgreSQL, FastAPI, GPT-4.1, Docker, Google Cloud): daily trial, publication, regulatory and competitor signals turned into executive briefings; 4 workflows with impact scoring, alerts and audit logging.
+  PharmaIntel (Python, Google ADK, Gemini, Monte Carlo): 5 sequential agents cutting M&A screening from 4-6 weeks to 2-3 minutes; 10,000-iteration simulation with VaR/CVaR.
+  OncoWatch (n8n, PostgreSQL, ClinicalTrials.gov, PubMed): 5 workflows ranking oncology updates with an LLM, human-in-the-loop review, daily digest.
+  PharmaPulse OS (Python, FastAPI, Streamlit): clinical trial tracking, recruitment-signal monitoring and predictive intelligence metrics.
+  Aarogyaa Intelligence (React 19, TypeScript, Gemini): hospital system with AI medication-safety checks and automatic purchase orders.
+  HCIS (Python, Flask, AWS Bedrock): 8 agents gathering clinical, regulatory and patent data from 27 APIs.
+ EDUCATION (Academy Library): M.S. (Pharm.) Medicinal Chemistry, NIPER Mohali, 2024-26, 9.9 CGPA, 2nd rank in department. B.Pharm, Gujarat Technological University, 2020-24, 9.24 CGPA, 8th university rank. CBSE 2019-20, 95 percent, school 1st rank, 99.8 percentile in Chemistry in NEET 2024.
+ ACHIEVEMENTS (Trophy Pavilion): AIR 08 NIPER JEE 2024; AIR 158 GPAT 2024; CUET PG 2024 qualified; RRB Pharmacist 2025 qualified; 3 book chapters and 2 review articles published; invited reviewer for BP International and JOCAMR; startup showcased at SRCC Startup Conclave 2023 and IIT Bombay Eureka Fest; national finalist at Physical Research Laboratory, Ahmedabad.
+ TEACHING & LEADERSHIP (Teaching Hall): Senior Faculty, Pharmaminds, 2024-26 (200+ hours, multiple AIR under 100). Faculty, GPAT Discussion Center, 2026 to present. Co-Founder and Educator, VIBRAINO, 2021-24 (9-member team, 200+ students). Placement Coordinator, NIPER. Series Editor, IIP Publications.
+ SKILLS (Skills Workshop, grouped chips): Languages: Python, SQL, R. Agentic AI: n8n, CrewAI, LangGraph, Google ADK, MCP, RAG, prompt engineering, SKILL.md and Agent.md design. Frameworks: FastAPI, Streamlit, Next.js, LangChain, FAISS, ChromaDB. Data and BI: Power BI, Excel, JMP. Chemistry: ChemDraw, MestReNova, molecular docking, NMR/MS/IR interpretation.
+ CONTACT (Vault, finale card): buttons Download Resume [RESUME_URL], LinkedIn [LINKEDIN_URL], Email [mailto:EMAIL_ADDRESS]. Do NOT print any phone number or email as plain text.
+
+3. Classic.js: a clean, print-friendly, full-page HTML view generated from the SAME Content.json (with a print stylesheet for Save as PDF), reachable from the start screen, pause menu and a persistent corner button, plus a <noscript> and no-WebGL fallback showing the same content.
+4. Deep links via a plain hash (#experience, #projects, ...) open the matching card in Classic view; never put private values in the hash.
+5. A progress ring shows resolved sections out of 7 and a "Share" button copies the page URL.
+
+DONE WHEN: every card shows real content; editing Content.json updates the cards and the Classic view; the Classic view prints cleanly to one or two pages; no WebGL, the fallback appears; no invented text; no console errors.
+Phase 14: Settings and accessibility (Hydrogen)
+text
+PHASE 14. Settings menu and accessibility.
+
+Settings (persist with try/catch localStorage):
+- Graphics: preset (Low/Medium/High/Ultra/Auto), resolution scale slider (0.5 to 1.5), FPS cap (30, 45, 60, unlimited), shadows, bloom, SSAO, particles, motion blur, head bob, FOV (60 to 100).
+- Controls: sensitivity (camera, ADS, gyro), invert Y, aim assist strength, auto-sprint, toggle vs hold for ADS and crouch, touch layout editor, key remapping (desktop) with conflict detection, gamepad dead zones, vibration on/off.
+- Audio: master, music, sfx, ambience, UI sliders, captions on/off.
+- Gameplay: mode switch, bots on/off, tutorial hints on/off, zone on/off (Challenge), difficulty (Easy, Normal, Hard), peaceful mode.
+- Accessibility: reduced motion (no shake, no FOV kick, fewer particles, no auto-orbit), colour-blind modes (protanopia, deuteranopia, tritanopia palette swaps for markers), large UI scale (100 to 150 percent), high-contrast HUD, one-handed mode (mobile; moves look to a toggle), screen-reader-friendly DOM, a keyboard-only "Skip to section" menu that opens any resume card directly.
+Respect prefers-reduced-motion and prefers-color-scheme on first launch.
+
+DONE WHEN: every setting takes effect live; settings persist across reloads (and the game works when storage fails); key remapping detects conflicts; colour-blind palettes change all markers; a keyboard-only user can read every section; no console errors.
+Phase 15: Performance and mobile hardening (Neon)
+text
+PHASE 15. Optimise to the budgets in section 0.
+
+1. Profile with the Debug overlay: report draw calls, triangles, texture memory, geometry count, heap, frame time per system (physics, AI, render, UI).
+2. Reduce draw calls: merge static geometry per zone, instance props, atlas small textures, share materials. Use frustum and distance culling per zone (disable zones beyond 70 m: render and AI).
+3. Texture strategy: KTX2/Basis compressed, mipmaps on, anisotropy 4 max on mobile, texture size caps per preset. Load far zones lazily.
+4. Pool everything (bullets, tracers, decals, damage numbers, fragments, particles, loot, drones). Add a pool-leak assertion in Debug.
+5. Physics: sleep inactive bodies, cap active fragment bodies (80 desktop, 30 mobile), use sensors for pickups.
+6. Mobile: Medium and Low defaults on touch devices; resolution scale 0.75; 30 fps cap option; a battery-saver toggle (30 fps, no post FX); pause the loop when the page is hidden; handle orientation change and visualViewport resizing; avoid layout thrash (batch DOM writes, update HUD at 10 to 20 Hz where possible).
+7. Thermal heuristic: if frame time grows over 60 seconds, lower quality one step and show a gentle notice.
+8. Memory: dispose on Replay; verify heap over 5 replays does not grow more than 10 percent.
+9. Loading: show real progress, load essentials first (character, plaza, one weapon), stream the rest, and start playable under 5 s on a fast connection.
+10. Optional: a service worker for offline caching of static assets (versioned, with a safe update path).
+
+DONE WHEN: Medium preset meets the draw call and triangle budge

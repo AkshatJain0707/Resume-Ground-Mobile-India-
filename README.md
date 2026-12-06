@@ -1,11 +1,16 @@
-<div align="center">
+# Clinical Data Campus
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Interactive third-person 3D battle-royale resume for **Akshat Sunil Jain** (Associate Solution Architect — Clinical Data, Pharma & AI Systems).
 
-  <h1>Built with AI Studio</h2>
+## Modes
+- **Recruiter Fast**: Instant spawn at Landing Plaza, no bots, no shrinking zone, press `E` or shoot landmarks to resolve open queries in under 90 seconds.
+- **Explorer**: Full parachute drop from the airship across the 160m × 160m campus with zero combat pressure.
+- **Challenge**: Full battle-royale mode with Glitch Drone patrols, loot pickups, XP ranks, and the 3-phase Data Freeze Zone.
+- **Classic Resume**: Always available in one click from any screen.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
-
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+## Development
+```bash
+npm install
+npm run dev
+npm run build
+```
