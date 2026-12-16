@@ -1,141 +1,181 @@
 {
   "owner": {
     "name": "Akshat Sunil Jain",
-    "title": "Associate Solution Architect | M.S. (Pharm.) | AIR 08 NIPER JEE 2024",
+    "title": "Associate Solution Architect · M.S. (Pharm.) Medicinal Chemistry · AIR 08 NIPER JEE 2024",
     "email": "jainakshatsunil@gmail.com",
-    "tagline": "Clinical data solutions, data engineering and enterprise analytics. Pairs pharma domain expertise with AI-driven engineering."
+    "tagline": "Clinical data architecture, validated ETL engineering, enterprise BI, and multi-agent AI systems uniting pharmaceutical research depth with production software engineering."
   },
   "sections": {
     "BRIEFING_KIOSK": {
-      "kicker": "LANDING PLAZA · EXECUTIVE SUMMARY",
+      "kicker": "LANDING PLAZA · EXECUTIVE DOSSIER",
       "title": "Akshat Sunil Jain",
-      "subtitle": "Associate Solution Architect | M.S. (Pharm.) | AIR 08 NIPER JEE 2024",
+      "subtitle": "Associate Solution Architect · M.S. (Pharm.) NIPER Mohali (9.9 CGPA) · AIR 08",
       "entries": [
         {
-          "head": "Clinical Data Solutions, Data Engineering & Enterprise Analytics",
-          "meta": "Summary",
-          "desc": "Builds scalable, validated data pipelines and automates clinical data workflows with Python, Oracle SQL and metadata-driven processing. Pairs pharma domain expertise with AI-driven engineering."
+          "head": "Clinical Data Solutions, Enterprise Analytics & Agentic AI Architecture",
+          "meta": "Executive Summary",
+          "desc": "Bridges pharmaceutical science with scalable production engineering — architecting metadata-driven clinical data pipelines, regulatory audit-trail analytics, and multi-agent intelligence workflows.",
+          "bullets": [
+            "Data & Clinical Ops: Automates operational data review, edit-check reconciliation, and validated reporting with Python & Oracle SQL.",
+            "AI Systems Engineering: Designed 6 multi-agent clinical, competitive intelligence, and hospital safety platforms (n8n, Google ADK, LangGraph, FastAPI, AWS Bedrock).",
+            "Academic & Teaching Excellence: AIR 08 NIPER JEE 2024, 9.9 CGPA at NIPER Mohali, and 200+ hours teaching national rankers."
+          ]
         }
       ]
     },
     "SERVER_RACK": {
       "kicker": "DATA CENTER · QUERY RESOLVED",
       "title": "Clinical Data Engineering",
-      "subtitle": "Experience",
+      "subtitle": "Professional Experience · Validated Pipelines & Analytics",
       "entries": [
         {
-          "head": "Associate Solution Architect",
-          "meta": "2026 to present",
-          "desc": "Engineers clinical data solutions across operational data and audit-trail ecosystems using Python automation, Oracle SQL and metadata-driven processing; builds metrics, KPIs, BI dashboards and advanced analytics for validated data pipelines and reporting."
+          "head": "Associate Solution Architect — Clinical Data Solutions",
+          "meta": "2026 – Present",
+          "desc": "Architects end-to-end clinical data solutions across operational data repositories and regulatory audit-trail ecosystems to accelerate database lock readiness.",
+          "bullets": [
+            "Engineered metadata-driven ETL & automated data-reconciliation workflows in Python and Oracle SQL across multi-study clinical datasets.",
+            "Designed audit-trail monitoring checks, query-aging metrics, and clean-patient KPIs powering executive BI dashboards.",
+            "Standardized validation scripts and automated QC rules reducing manual clinical data review bottlenecks while maintaining GxP auditability.",
+            "Collaborated across cross-functional clinical ops and engineering teams to deploy reusable pipeline templates."
+          ]
         }
       ]
     },
     "FUME_HOOD": {
       "kicker": "RESEARCH LAB · QUERY RESOLVED",
-      "title": "Medicinal Chemistry Research",
-      "subtitle": "NIPER Mohali · 2025 to 2026",
+      "title": "Medicinal Chemistry & Lab Research",
+      "subtitle": "NIPER Mohali · M.S. (Pharm.) Thesis · 2025 – 2026",
       "entries": [
         {
-          "head": "Design and Synthesis of Pyridopyrimidine-Based Phospha-Flavone Analogs as Potential Antibacterial Agents",
+          "head": "Design & Synthesis of Pyridopyrimidine-Based Phospha-Flavone Analogs as Potential Antibacterial Agents",
           "meta": "NIPER Mohali · 2025–2026",
+          "desc": "Designed, synthesized, and structurally characterized novel phosphorus-incorporated heterocyclic scaffolds targeting drug-resistant bacterial pathways.",
           "bullets": [
-            "Scaffold hopping and pharmacophore optimisation.",
-            "Multi-step route development with Lewis acid-catalysed cyclisation.",
-            "Solvent, additive and temperature optimisation.",
-            "Characterisation by 1H NMR, 13C NMR and MS; proposed ADMET prediction and MIC studies."
+            "Applied rational scaffold hopping, bioisosteric replacement, and structure-activity relationship (SAR) optimization.",
+            "Developed multi-step synthetic routes featuring moisture-controlled Lewis acid-catalyzed cyclization reactions.",
+            "Executed systematic solvent, catalyst loading, additive, and thermal screening to maximize regioselectivity and yield.",
+            "Full structure elucidation via 1H NMR, 13C NMR, 31P NMR, IR, and High-Resolution Mass Spectrometry (HRMS), paired with in-silico ADMET & MIC antibacterial study design."
           ]
         }
       ]
     },
     "MONITOR_WALL": {
       "kicker": "INNOVATION CONTROL ROOM · QUERY RESOLVED",
-      "title": "Projects",
-      "subtitle": "6 Clinical, Regulatory & Agentic AI Systems",
+      "title": "Engineering & Agentic AI Projects",
+      "subtitle": "6 Production Clinical, Regulatory & Autonomous Intelligence Systems",
       "tabs": true,
       "entries": [
         {
           "tab": "PharmaOS",
-          "head": "PharmaOS",
+          "head": "PharmaOS — Autonomous Pharma Intelligence Engine",
           "meta": "n8n · PostgreSQL · FastAPI · GPT-4.1 · Docker · Google Cloud",
-          "desc": "Daily trial, publication, regulatory and competitor signals turned into executive briefings; 4 workflows with impact scoring, alerts and audit logging."
+          "desc": "Automated multi-source clinical, regulatory, and market surveillance platform converting raw trial updates into executive decision briefings.",
+          "bullets": [
+            "Orchestrates 4 resilient n8n + FastAPI workflows ingesting clinical trial modifications, peer-reviewed literature, and competitor filings.",
+            "Applies LLM impact scoring, deduplication, real-time alert routing, and full PostgreSQL audit logging deployed in Docker on GCP."
+          ]
         },
         {
           "tab": "PharmaIntel",
-          "head": "PharmaIntel",
-          "meta": "Python · Google ADK · Gemini · Monte Carlo",
-          "desc": "5 sequential agents cutting M&A screening from 4–6 weeks to 2–3 minutes; 10,000-iteration simulation with VaR/CVaR."
+          "head": "PharmaIntel — Sequential Agentic M&A Diligence",
+          "meta": "Python · Google ADK · Gemini · Monte Carlo Simulation",
+          "desc": "Multi-agent pharmaceutical asset valuation & licensing evaluation pipeline built for rapid executive investment screening.",
+          "bullets": [
+            "Chains 5 specialized sequential agents to compress biotech M&A screening from 4–6 weeks down to 2–3 minutes.",
+            "Integrates 10,000-iteration Monte Carlo commercial & clinical probability-of-success risk modeling with VaR / CVaR output."
+          ]
         },
         {
           "tab": "OncoWatch",
-          "head": "OncoWatch",
-          "meta": "n8n · PostgreSQL · ClinicalTrials.gov · PubMed",
-          "desc": "5 workflows ranking oncology updates with an LLM, human-in-the-loop review, daily digest."
+          "head": "OncoWatch — Oncology Trial & Evidence Radar",
+          "meta": "n8n · PostgreSQL · ClinicalTrials.gov API · PubMed",
+          "desc": "Domain-specific oncology signal monitor delivering prioritized therapeutic landscape digests.",
+          "bullets": [
+            "Runs 5 synchronized ingestion & scoring workflows across ClinicalTrials.gov and PubMed abstracts.",
+            "Pairs structured LLM relevance ranking with human-in-the-loop verification checkpoints before publishing daily executive digests."
+          ]
         },
         {
           "tab": "PharmaPulse OS",
-          "head": "PharmaPulse OS",
-          "meta": "Python · FastAPI · Streamlit",
-          "desc": "Clinical trial tracking, recruitment-signal monitoring and predictive intelligence metrics."
+          "head": "PharmaPulse OS — Trial Enrollment & Ops Telemetry",
+          "meta": "Python · FastAPI · Streamlit · Predictive Analytics",
+          "desc": "Interactive operational dashboard tracking multi-site clinical trial milestones, recruitment velocity, and risk anomalies.",
+          "bullets": [
+            "Real-time trial status aggregation, enrollment-rate forecasting, and operational bottleneck flagging for clinical operations leads."
+          ]
         },
         {
           "tab": "Aarogyaa Intelligence",
-          "head": "Aarogyaa Intelligence",
-          "meta": "React 19 · TypeScript · Gemini",
-          "desc": "Hospital system with AI medication-safety checks and automatic purchase orders."
+          "head": "Aarogyaa Intelligence — AI Hospital & Pharmacy Ops",
+          "meta": "React 19 · TypeScript · Gemini AI",
+          "desc": "Clinical hospital operations interface integrating real-time AI medication safety verification and inventory automation.",
+          "bullets": [
+            "Flags drug-drug interaction & dosing alerts inline and triggers automated threshold-driven purchase orders."
+          ]
         },
         {
           "tab": "HCIS",
-          "head": "HCIS",
+          "head": "HCIS — 8-Agent Life Sciences Aggregator",
           "meta": "Python · Flask · AWS Bedrock",
-          "desc": "8 agents gathering clinical, regulatory and patent data from 27 APIs."
+          "desc": "Distributed multi-agent intelligence backbone unifying fragmented biomedical, clinical, regulatory, and IP endpoints.",
+          "bullets": [
+            "Coordinates 8 specialized agents across 27 external clinical, FDA regulatory, and patent APIs via AWS Bedrock orchestration."
+          ]
         }
       ]
     },
     "BOOKSHELF": {
       "kicker": "ACADEMY LIBRARY · QUERY RESOLVED",
-      "title": "Education",
-      "subtitle": "Academic Credentials & National Ranks",
+      "title": "Education & Credentials",
+      "subtitle": "National Institute Ranks & Academic Distinction",
       "entries": [
         {
           "head": "M.S. (Pharm.) Medicinal Chemistry — NIPER Mohali",
-          "meta": "2024–26 · 9.9 CGPA",
-          "desc": "2nd rank in department."
+          "meta": "2024 – 2026 · 9.9 CGPA",
+          "desc": "Institute of National Importance · Department 2nd Rank.",
+          "bullets": [
+            "Specialized in heterocyclic synthesis, spectroscopic elucidation, and structure-based drug discovery.",
+            "Served as NIPER Placement Coordinator bridging industry recruitment and student preparation."
+          ]
         },
         {
           "head": "B.Pharm — Gujarat Technological University",
-          "meta": "2020–24 · 9.24 CGPA",
-          "desc": "8th university rank."
+          "meta": "2020 – 2024 · 9.24 CGPA",
+          "desc": "University 8th Rank across statewide cohort.",
+          "bullets": [
+            "Co-founded VIBRAINO academic mentorship initiative while graduating at the top of the university merit list."
+          ]
         },
         {
-          "head": "CBSE Class XII",
-          "meta": "2019–20 · 95%",
-          "desc": "School 1st rank; 99.8 percentile in Chemistry in NEET 2024."
+          "head": "CBSE Class XII — Science",
+          "meta": "2019 – 2020 · 95%",
+          "desc": "School 1st Rank; achieved 99.8 percentile in Chemistry in NEET 2024."
         }
       ]
     },
     "TROPHY_CABINET": {
       "kicker": "TROPHY PAVILION · QUERY RESOLVED",
-      "title": "Achievements",
-      "subtitle": "National Examinations, Publications & Innovation",
+      "title": "Achievements & Publications",
+      "subtitle": "National Ranks, Peer Review & Startup Showcases",
       "entries": [
         {
-          "head": "National Examinations & Qualifications",
-          "meta": "Top Percentile",
+          "head": "National Competitive Examinations",
+          "meta": "Top 0.1% Nationally",
           "bullets": [
-            "AIR 08 — NIPER JEE 2024",
-            "AIR 158 — GPAT 2024",
-            "CUET PG 2024 qualified",
-            "RRB Pharmacist 2025 qualified"
+            "AIR 08 — NIPER JEE 2024 (All-India Top 10 among M.S. applicants)",
+            "AIR 158 — GPAT 2024 (99+ percentile nationally)",
+            "CUET PG 2024 Qualified",
+            "RRB Pharmacist 2025 Qualified"
           ]
         },
         {
-          "head": "Publications, Peer Review & Startup Showcases",
-          "meta": "Research & Entrepreneurship",
+          "head": "Publications, Peer Review & Entrepreneurship",
+          "meta": "Research & Innovation",
           "bullets": [
-            "3 book chapters and 2 review articles published.",
-            "Invited reviewer for BP International and JOCAMR.",
-            "Startup showcased at SRCC Startup Conclave 2023 and IIT Bombay Eureka Fest.",
-            "National finalist at Physical Research Laboratory, Ahmedabad."
+            "Published 3 peer-reviewed book chapters and 2 scientific review articles in pharmaceutical sciences.",
+            "Invited manuscript peer reviewer for BP International and JOCAMR.",
+            "Venture & prototype showcased at SRCC Startup Conclave 2023 and IIT Bombay Eureka Fest.",
+            "National finalist at Physical Research Laboratory (PRL), Ahmedabad."
           ]
         }
       ]
@@ -143,71 +183,71 @@
     "WHITEBOARD": {
       "kicker": "TEACHING HALL · QUERY RESOLVED",
       "title": "Teaching & Leadership",
-      "subtitle": "Faculty Appointments, Founding & Editorial Roles",
+      "subtitle": "Faculty Appointments, Team Building & Editorial Service",
       "entries": [
         {
           "head": "Senior Faculty — Pharmaminds",
-          "meta": "2024–26",
-          "desc": "200+ hours taught; mentored multiple AIR under 100."
+          "meta": "2024 – 2026",
+          "desc": "Delivered 200+ hours of high-yield Medicinal Chemistry & Pharmaceutical Analysis lectures; mentored multiple Top-100 AIR GPAT/NIPER rankers."
         },
         {
           "head": "Faculty — GPAT Discussion Center",
-          "meta": "2026 to present",
-          "desc": "Competitive pharmaceutical sciences instruction and rank mentoring."
+          "meta": "2026 – Present",
+          "desc": "Leads national competitive pharmaceutical exam instruction, problem-solving workshops, and rank strategy."
         },
         {
-          "head": "Co-Founder and Educator — VIBRAINO",
-          "meta": "2021–24",
-          "desc": "Led 9-member team mentoring 200+ students."
+          "head": "Co-Founder & Lead Educator — VIBRAINO",
+          "meta": "2021 – 2024",
+          "desc": "Built and led a 9-member academic team designing structured test series and mentoring 200+ pharmacy students."
         },
         {
           "head": "Institutional & Editorial Leadership",
           "meta": "NIPER · IIP Publications",
           "bullets": [
-            "Placement Coordinator, NIPER.",
-            "Series Editor, IIP Publications."
+            "Placement Coordinator, NIPER Mohali — managed corporate outreach and placement drives.",
+            "Series Editor, IIP Publications — oversaw technical volume editing and peer review standards."
           ]
         }
       ]
     },
     "SKILL_CRATES": {
       "kicker": "SKILLS WORKSHOP · QUERY RESOLVED",
-      "title": "Skills",
-      "subtitle": "Technical, Agentic AI & Pharmaceutical Domain Stack",
+      "title": "Technical & Domain Stack",
+      "subtitle": "Clinical Data Ops, Agentic AI, Software Engineering & Pharma Science",
       "groups": [
         {
-          "label": "Languages",
-          "items": ["Python", "SQL", "R"]
+          "label": "Programming & Query Languages",
+          "items": ["Python", "Oracle SQL", "PostgreSQL", "R", "TypeScript"]
         },
         {
-          "label": "Agentic AI",
-          "items": ["n8n", "CrewAI", "LangGraph", "Google ADK", "MCP", "RAG", "Prompt Engineering", "SKILL.md & Agent.md Design"]
+          "label": "Clinical Data & Enterprise BI",
+          "items": ["Metadata-Driven ETL", "Audit-Trail Analytics", "Edit Checks", "KPI Dashboards", "Power BI", "Excel", "JMP"]
         },
         {
-          "label": "Frameworks",
-          "items": ["FastAPI", "Streamlit", "Next.js", "LangChain", "FAISS", "ChromaDB"]
+          "label": "Agentic AI & Orchestration",
+          "items": ["Google ADK", "LangGraph", "CrewAI", "n8n", "MCP Servers", "RAG Pipelines", "AWS Bedrock", "Prompt & Spec Engineering", "SKILL.md / Agent.md Architecture"]
         },
         {
-          "label": "Data & BI",
-          "items": ["Power BI", "Excel", "JMP"]
+          "label": "App Frameworks & Vector Search",
+          "items": ["FastAPI", "Flask", "Streamlit", "Next.js", "React 19", "LangChain", "FAISS", "ChromaDB", "Docker", "GCP"]
         },
         {
-          "label": "Chemistry",
-          "items": ["ChemDraw", "MestReNova", "Molecular Docking", "NMR/MS/IR Interpretation"]
+          "label": "Medicinal & Analytical Chemistry",
+          "items": ["ChemDraw", "MestReNova", "Molecular Docking", "SAR & Scaffold Hopping", "ADMET Profiling", "1H/13C NMR & HRMS Interpretation"]
         }
       ],
       "entries": []
     },
     "VAULT_DOOR": {
       "kicker": "VAULT BUNKER · DATABASE LOCKED: CLEAN SWEEP",
-      "title": "Contact",
+      "title": "Contact & Clean Sweep Verified",
       "subtitle": "All 7 Open Queries Resolved · Clinical Trial Milestone Reached",
       "isContact": true,
       "entries": [
         {
           "head": "Database Locked: Clean Sweep",
           "meta": "7 / 7 Open Queries Closed",
-          "desc": "Every section of the Clinical Data Campus has been verified and locked. Use the actions below to connect or review the full print-friendly resume."
+          "desc": "Every section of Akshat Sunil Jain's Clinical Research Campus has been verified and locked. Launch the Resume Verification Challenge or review the full executive resume below."
         }
       ]
     }

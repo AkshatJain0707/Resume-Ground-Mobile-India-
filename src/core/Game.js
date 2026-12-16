@@ -33,6 +33,7 @@ import { LobbyScene } from '../lobby/LobbyScene.js';
 import { LobbyUI } from '../ui/LobbyUI.js';
 
 import { PlayerAnim } from '../player/PlayerAnim.js';
+import { getCharacterConfig } from '../player/Characters.config.js';
 import { PlayerController } from '../player/PlayerController.js';
 import { CameraDirector } from '../player/CameraDirector.js';
 import { AIRCRAFT_CINEMATIC_SHOTS } from '../player/Camera.config.js';
@@ -53,6 +54,7 @@ import { ShowdownBoss } from '../ai/ShowdownBoss.js';
 import { Destructible } from '../resume/Destructible.js';
 import { Cards } from '../resume/Cards.js';
 import { Classic } from '../resume/Classic.js';
+import { Challenges } from '../resume/Challenges.js';
 import { WORLD_PLAY_LIMIT } from '../resume/Stations.config.js';
 
 import { AudioBus } from '../audio/AudioBus.js';
@@ -73,6 +75,7 @@ const V3PostShader = {
     uLowHp: { value: 0.0 },
     uSprint: { value: 0.0 },
     uShieldFlash: { value: 0.0 },
+    uHitConfirm: { value: 0.0 },
     uMotionBlur: { value: 1.0 },
     uTime: { value: 0.0 },
   },
@@ -90,6 +93,7 @@ const V3PostShader = {
     uniform float uLowHp;
     uniform float uSprint;
     uniform float uShieldFlash;
+    uniform float uHitConfirm;
     uniform float uMotionBlur;
     uniform float uTime;
     varying vec2 vUv;
@@ -99,39 +103,55 @@ const V3PostShader = {
       float dist = length(centered);
       vec2 dir = dist > 0.0001 ? centered / dist : vec2(0.0);
 
-      // Edge radial blur during sprint or skydiving
+      // Multi-tap edge radial blur during sprint, slide, bike boost, or skydiving
       vec3 baseCol = texture2D(tDiffuse, vUv).rgb;
       if (uMotionBlur > 0.5 && uSprint > 0.01) {
-        float blurAmt = uSprint * 0.0045 * smoothstep(0.18, 0.78, dist);
+        float blurAmt = uSprint * 0.006 * smoothstep(0.16, 0.78, dist);
         vec3 b1 = texture2D(tDiffuse, vUv - dir * blurAmt).rgb;
         vec3 b2 = texture2D(tDiffuse, vUv - dir * blurAmt * 2.0).rgb;
-        baseCol = baseCol * 0.5 + b1 * 0.32 + b2 * 0.18;
+        vec3 b3 = texture2D(tDiffuse, vUv - dir * blurAmt * 3.0).rgb;
+        baseCol = baseCol * 0.44 + b1 * 0.28 + b2 * 0.18 + b3 * 0.10;
       }
 
-      // Subtle chromatic aberration on hit or sprint edge
-      float ca = (uDamage * 0.009 + uSprint * 0.0018) * smoothstep(0.18, 0.78, dist);
+      // Subtle optical lens chromatic dispersion on impacts, weakpoint crits, and high speed
+      float ca = (uDamage * 0.011 + uSprint * 0.0024 + uHitConfirm * 0.0035) * smoothstep(0.16, 0.78, dist);
       float r = texture2D(tDiffuse, vUv + dir * ca).r;
       float b = texture2D(tDiffuse, vUv - dir * ca).b;
-      vec3 col = vec3(mix(baseCol.r, r, 0.7), baseCol.g, mix(baseCol.b, b, 0.7));
+      vec3 col = vec3(mix(baseCol.r, r, 0.75), baseCol.g, mix(baseCol.b, b, 0.75));
 
-      // Subtle clinical-filmic contrast curve
+      // Filmic micro-contrast S-curve + crisp highlight roll-off + rich teal/amber color separation
       col = max(col, vec3(0.0));
-      col = pow(col, vec3(0.96));
+      col = pow(col, vec3(0.945));
+      col = col * (0.94 + 0.095 * smoothstep(0.05, 0.88, col));
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(luma), col, 1.19);
+      col += mix(vec3(-0.008, 0.004, 0.014), vec3(0.016, 0.008, -0.008), smoothstep(0.25, 0.78, luma)) * 0.55;
 
-      // Gentle film grain (dithering)
+      // Subtle high-velocity peripheral speed streaks during boost / skydive / sprint
+      if (uSprint > 0.12) {
+        float ang = atan(centered.y, centered.x);
+        float streak = pow(max(0.0, sin(ang * 38.0 + uTime * 24.0) * sin(ang * 17.0 - uTime * 16.0)), 3.0);
+        float edgeMask = smoothstep(0.36, 0.76, dist) * clamp((uSprint - 0.12) * 1.15, 0.0, 1.0);
+        col += vec3(0.45, 0.88, 1.0) * streak * edgeMask * 0.28;
+      }
+
+      // Fine cinema dither grain
       float grain = fract(sin(dot(vUv * vec2(12.9898, 78.233) + uTime * 0.17, vec2(37.719, 19.317))) * 43758.5453);
-      col += (grain - 0.5) * 0.014;
+      col += (grain - 0.5) * 0.012;
 
-      // Vignette + low-HP / damage / shield edge pulse
+      // Vignette + low-HP / damage / shield / critical hit-confirm edge pulse
       float vig = smoothstep(0.34, 0.94, dist);
       col *= 1.0 - vig * uVignette;
 
       float pulse = 0.65 + 0.35 * sin(uTime * 7.0);
-      float redMask = vig * (uDamage * 0.72 + uLowHp * 0.45 * pulse);
-      col = mix(col, vec3(1.0, 0.14, 0.28), clamp(redMask, 0.0, 0.65));
+      float redMask = vig * (uDamage * 0.76 + uLowHp * 0.48 * pulse);
+      col = mix(col, vec3(1.0, 0.14, 0.28), clamp(redMask, 0.0, 0.68));
 
-      float cyanMask = vig * uShieldFlash * 0.55;
-      col = mix(col, vec3(0.14, 0.9, 1.0), clamp(cyanMask, 0.0, 0.45));
+      float cyanMask = vig * uShieldFlash * 0.58;
+      col = mix(col, vec3(0.14, 0.9, 1.0), clamp(cyanMask, 0.0, 0.48));
+
+      float critMask = vig * uHitConfirm * 0.38;
+      col = mix(col, vec3(1.0, 0.82, 0.32), clamp(critMask, 0.0, 0.34));
 
       gl_FragColor = vec4(col, 1.0);
     }
@@ -152,8 +172,10 @@ export class Game {
     this._handlers = {};
     this.slowmoTimer = 0;
     this.slowmoScale = 1.0;
+    this._smoothSprintBlur = 0;
     this.damageFlash = 0;
     this.shieldFlash = 0;
+    this.hitConfirmFlash = 0;
     this.disposed = false;
 
     this.matchSearchTimer = 0;
@@ -194,22 +216,34 @@ export class Game {
     this.nav = new Nav(this.scene, this.quality);
     this.zones = new Zones(this.scene, this.events);
     this.buildings = new Buildings(this.scene, this.physics);
-    this.props = new Props(this.scene);
+    this.props = new Props(this.scene, this.quality);
     this.loot = new Loot(this.scene, this.events);
 
     // Player & Combat
     this.stats = new Stats(this.state, this.events);
     this.inventory = new Inventory(this.events);
-    this.playerAnim = new PlayerAnim(this.scene, this.physics);
+    this.playerAnim = new PlayerAnim(this.scene, this.physics, this.settings.characterId || 'akki');
     this.playerAnim.applyColors(this.settings);
+
+    const pickPillionId = (driverId) => {
+      const order = ['sora', 'aria', 'maya', 'akki', 'vikram'];
+      return order.find((id) => id !== driverId) || 'aria';
+    };
+    this._pickPillionId = pickPillionId;
+    this.pillionAnim = new PlayerAnim(this.scene, null, pickPillionId(this.settings.characterId || 'akki'), {
+      withCompanion: false,
+    });
+    this.pillionAnim.root.visible = false;
+
+    this._aimRayOrig = new THREE.Vector3();
+    this._aimRayDir = new THREE.Vector3();
+    this._aimTargetPos = new THREE.Vector3();
     this.cameraRig = new CameraDirector(this.camera, this.physics);
     this.playerCtrl = new PlayerController(this.physics, this.playerAnim, (impactSpeed) => {
       this.cameraRig.addLandingDip(impactSpeed);
       this.sfx.land(impactSpeed > 10);
     });
     this.parachute = new Parachute(this.scene, this.events);
-    this.vehicle = new Vehicle(this.scene);
-
     this.fx = new FX(this.scene, this.quality);
     this.decals = new Decals(this.scene);
     this.tracers = new Tracers(this.scene, 64);
@@ -224,6 +258,12 @@ export class Game {
       this.projectiles,
       this.events
     );
+    this.vehicle = new Vehicle(this.scene, this.physics, this.fx, (label, xp) => {
+      this.stats.addXp(xp, label);
+      this.sfx.uiClick();
+      this.events.emit('ui:toast', { text: `${label} (+${xp} XP)`, type: 'gold' });
+    });
+    this.vehicle.setPillionAnim(this.pillionAnim);
 
     // AI & Destructibles
     this.spawner = new Spawner(this.scene, this.fx, this.loot, this.stats, this.events, this.state);
@@ -271,6 +311,7 @@ export class Game {
 
     this.cards = new Cards(this.uiRoot, this.state, this.events, onModalClose);
     this.classic = new Classic(this.uiRoot, this.state, this.events, onModalClose);
+    this.challenges = new Challenges(this.uiRoot, this.state, this.stats, this.inventory, this.events, onModalClose);
     this.mapModal = new TacticalMap(this.uiRoot, this.state, this.events, onModalClose);
     this.settingsModal = new SettingsModal(
       this.uiRoot,
@@ -322,9 +363,24 @@ export class Game {
         this.lobbyScene?.applyColors(s);
         this.playerAnim.applyColors(s);
       },
+      onSelectCharacter: (charId) => {
+        this.sfx.uiClick();
+        this.settings.characterId = charId;
+        this.settings.coatColor = null;
+        this.settings.visorColor = null;
+        this.settings.antennaColor = null;
+        this.settings.bootColor = null;
+        Save.saveSettings(this.settings);
+        this.lobbyScene?.setCharacter(charId, this.settings);
+        this.lobbyUI?.syncSettings(this.settings);
+      },
       onLobbyEmote: (id) => {
         this.sfx.uiClick();
         this.lobbyScene?.triggerEmote(id);
+      },
+      onCompanionSkill: () => {
+        this.sfx.uiClick();
+        this.lobbyScene?.triggerCompanionSkill();
       },
       onStartMatchFlow: (mode, skipWait) => this._beginMatchFlow(mode, skipWait),
       onSkipSearch: () => this._finishMatchSearch(),
@@ -349,6 +405,16 @@ export class Game {
     this._bindEvents();
     this._applySettings(this.settings);
 
+    // Pre-compile both Arena and Lobby shaders once at boot so Lobby <-> Campus transitions never stall
+    try {
+      this.renderer.compile(this.scene, this.camera);
+      if (this.lobbyScene) {
+        this.renderer.compile(this.lobbyScene.scene, this.lobbyScene.camera);
+      }
+    } catch {
+      // Safe fallback if driver blocks eager compile
+    }
+
     this.loop = new Loop(this.renderer, this.isSoftwareGl, (dt, elapsed) => this._update(dt, elapsed));
     this.loop.start();
   }
@@ -361,6 +427,12 @@ export class Game {
       onRoamChange: (roaming) => {
         this.sfx.uiClick();
         this.lobbyUI?.setRoamState(roaming);
+      },
+      onCamPresetChange: (preset) => {
+        this.lobbyUI?.syncCameraPreset(preset, false);
+      },
+      onCharacterStep: (dir) => {
+        this.lobbyUI?.stepCharacter(dir);
       },
       onHotspotTrigger: (id) => {
         this.sfx.uiClick();
@@ -397,7 +469,7 @@ export class Game {
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.12;
+      renderer.toneMappingExposure = 1.16;
       renderer.shadowMap.enabled = this.quality.shadows;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -440,8 +512,11 @@ export class Game {
     const h = Math.max(1, Math.round(window.innerHeight * scale));
     const dpr = this.quality.dpr;
 
+    const maxSamples = this.renderer.capabilities.maxSamples || 0;
+    const samples = this.quality.msaa && maxSamples > 0 ? Math.min(4, maxSamples) : 0;
     const rt = new THREE.WebGLRenderTarget(w, h, {
       type: THREE.HalfFloatType,
+      samples,
     });
     const composer = new EffectComposer(this.renderer, rt);
 
@@ -462,7 +537,12 @@ export class Game {
     }
 
     if (this.quality.bloom) {
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.42, 0.46, 0.88);
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, Math.round(w * 0.5)), Math.max(1, Math.round(h * 0.5))),
+        0.3,
+        0.48,
+        0.85
+      );
       composer.addPass(this.bloomPass);
     }
 
@@ -516,8 +596,14 @@ export class Game {
     if (this.input) this.input.setGyroEnabled(!!s.gyroEnabled);
     if (this.cameraRig) this.cameraRig.baseFov = s.fov || 68;
     if (this.sky && s.skyPreset) this.sky.applyPreset(s.skyPreset, this.ocean);
-    this.playerAnim?.applyColors(s);
-    this.lobbyScene?.applyColors(s);
+    if (s.characterId && this.playerAnim && this.playerAnim.characterId !== s.characterId) {
+      this.playerAnim.setCharacter(s.characterId, s);
+      this.pillionAnim?.setCharacter(this._pickPillionId(s.characterId), null);
+      this.lobbyScene?.setCharacter(s.characterId, s);
+    } else {
+      this.playerAnim?.applyColors(s);
+      this.lobbyScene?.applyColors(s);
+    }
     if (s.skyPreset) this.lobbyScene?.setSkyPreset(s.skyPreset);
     this.events.emit('ui:audioChanged', (s.masterVolume ?? 0.7) > 0);
     this.lobbyUI?.syncSettings(s);
@@ -559,9 +645,17 @@ export class Game {
         if (this.state.phase !== MATCH_PHASES.PLAY || this.state.activeModal) return;
         if (this.loot.tryManualPickup(this.playerCtrl.pos, this.inventory, this.stats)) return;
         if (this.vehicle.mounted || this.vehicle.canMount(this.playerCtrl.pos)) {
+          const prevLabel = this.vehicle.activeLabel;
           const mounted = this.vehicle.toggleMount(this.playerCtrl);
+          this.sfx.uiClick();
+          const label = mounted ? this.vehicle.activeLabel : prevLabel;
+          const isCar = this.vehicle.activeKind === 'car';
           this.events.emit('ui:toast', {
-            text: mounted ? 'Mounted Hover-Skiff' : 'Dismounted Hover-Skiff',
+            text: mounted
+              ? isCar
+                ? `Entered ${label} — WASD Drive · Shift Nitro · C Power-Drift · Space Jump · E Exit`
+                : `Mounted ${label} — WASD Ride · Shift Boost · C Wheelie · Space Stunt Jump · E Exit`
+              : `Exited ${label}`,
             type: 'cyan',
           });
           return;
@@ -583,18 +677,28 @@ export class Game {
           this.weapon.throwEmp(this.inventory, this.playerCtrl.pos);
         }
       }),
+      this.events.on('input:jump', () => {
+        if (this._isPlayablePhase() && !this.state.activeModal) {
+          this.input.triggerJump();
+        }
+      }),
       this.events.on('input:crouchToggle', () => {
-        if ((this.state.phase === MATCH_PHASES.PLAY || this.state.phase === MATCH_PHASES.WAITING_AREA) && !this.state.activeModal) {
+        if ((this.state.phase === MATCH_PHASES.PLAY || this.state.phase === MATCH_PHASES.WAITING_AREA) && !this.state.activeModal && !this.vehicle?.mounted) {
           this.playerCtrl.toggleCrouch();
         }
       }),
       this.events.on('input:proneToggle', () => {
-        if ((this.state.phase === MATCH_PHASES.PLAY || this.state.phase === MATCH_PHASES.WAITING_AREA) && !this.state.activeModal) {
+        if ((this.state.phase === MATCH_PHASES.PLAY || this.state.phase === MATCH_PHASES.WAITING_AREA) && !this.state.activeModal && !this.vehicle?.mounted) {
           this.playerCtrl.toggleProne();
         }
       }),
       this.events.on('input:shoulderSwap', () => {
         this.cameraRig.swapShoulder();
+      }),
+      this.events.on('input:cameraModeCycle', () => {
+        if (!this._isPlayablePhase()) return;
+        const label = this.cameraRig.cycleViewMode();
+        this.events.emit('ui:toast', { text: `Camera View: ${label}`, type: 'cyan' });
       }),
       this.events.on('input:aimLockToggle', () => {
         if (!this._isPlayablePhase() || this.state.activeModal) return;
@@ -608,6 +712,7 @@ export class Game {
       this.events.on('input:weapon', (slot) => {
         if ((this.state.phase === MATCH_PHASES.PLAY || this.state.phase === MATCH_PHASES.WAITING_AREA) && !this.state.activeModal) {
           this.weapon.swapWeapon(slot, this.inventory, this.playerAnim);
+          this.cameraRig.triggerTransitionPulse(4.5, (slot === 1 ? -1 : 1) * 0.02);
         }
       }),
       this.events.on('input:consumable', () => {
@@ -626,6 +731,51 @@ export class Game {
       }),
       this.events.on('player:emote', (id) => {
         this.playerAnim.triggerEmote(id);
+      }),
+      this.events.on('input:companionSkill', () => {
+        if (this.state.phase !== MATCH_PHASES.PLAY && this.state.phase !== MATCH_PHASES.WAITING_AREA) return;
+        if (this.state.activeModal || (this._compSkillCooldown || 0) > 0) return;
+        this._compSkillCooldown = 4.0;
+        this.sfx.emp();
+        this.playerAnim.triggerCompanionSkill({ vehicleMounted: !!this.vehicle?.mounted });
+        const cfg = getCharacterConfig(this.settings.characterId || 'akki');
+        const skillCol = new THREE.Color(cfg.companionColor || '#22e6ff').getHex();
+        this.fx.spawnShockwave(this.playerCtrl.pos, skillCol, 10.5);
+        this.fx.spawnSparks(this.playerCtrl.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), skillCol, 28);
+        this.cameraRig.addFovKick(5.0);
+        this.cameraRig.addShake(0.16);
+        this.shieldFlash = 1.0;
+
+        if (this.state.phase === MATCH_PHASES.PLAY) {
+          for (const bot of this.spawner.bots) {
+            if (bot.alive && bot.pos.distanceTo(this.playerCtrl.pos) <= 14) {
+              bot.takeDamage(28, true);
+              this.fx.spawnSparks(bot.pos, skillCol, 12);
+              this.events.emit('ui:hitmarker', { weak: true });
+            }
+          }
+          if (this.showdownBoss && this.showdownBoss.alive && this.showdownBoss.pos.distanceTo(this.playerCtrl.pos) <= 28) {
+            this.showdownBoss.takeDamage(42, true);
+            this.fx.spawnSparks(this.showdownBoss.pos, skillCol, 18);
+            this.events.emit('ui:hitmarker', { weak: true });
+            this.events.emit('ui:damageNumber', {
+              worldPos: this.showdownBoss.pos.clone().add(new THREE.Vector3(0, 1.0, 0)),
+              amount: 42,
+              weak: true,
+            });
+          }
+        }
+
+        this.events.emit('ui:toast', {
+          text: `${cfg.companionName}: ${cfg.companionSkill}!`,
+          type: 'gold',
+        });
+      }),
+      this.events.on('boss:phase2', () => {
+        if (this.loot) {
+          this.loot.spawn('shield', -6.5, 166);
+          this.loot.spawn('medkit', 6.5, 166);
+        }
       }),
       this.events.on('ui:unlockPointer', () => {
         this.input.exitPointerLock();
@@ -655,6 +805,7 @@ export class Game {
       this.events.on('input:menuToggle', () => {
         if (this.state.activeModal === 'card') this.cards.close();
         else if (this.state.activeModal === 'classic') this.classic.close();
+        else if (this.state.activeModal === 'challenge') this.challenges.close();
         else if (this.state.activeModal === 'map') this.mapModal.close();
         else if (this.state.activeModal === 'settings') this.settingsModal.close();
         else if (this.state.activeModal === 'pause') this.menus.closePause();
@@ -662,6 +813,19 @@ export class Game {
           this.input.exitPointerLock();
           this.menus.renderPauseMenu();
         }
+      }),
+      this.events.on('input:challengeToggle', () => {
+        if (!this._isPlayablePhase()) return;
+        if (this.state.activeModal === 'challenge') {
+          this.challenges.close();
+        } else if (!this.state.activeModal) {
+          this.input.exitPointerLock();
+          this.challenges.open();
+        }
+      }),
+      this.events.on('ui:openChallenge', () => {
+        this.input.exitPointerLock();
+        this.challenges.open();
       }),
       this.events.on('resume:openCard', ({ stationId, isFinale }) => {
         this.input.exitPointerLock();
@@ -682,6 +846,20 @@ export class Game {
       }),
       this.events.on('station:resolved', (id) => {
         this.buildings.setZoneBeaconResolved(id, true);
+        this.challenges?.recordStationResolved();
+        this.shieldFlash = Math.max(this.shieldFlash, 0.65);
+        this.cameraRig.addFovKick(3.6);
+      }),
+      this.events.on('ui:hitmarker', (payload) => {
+        this.sfx.hitConfirm?.(!!payload?.weak);
+        if (payload?.weak) {
+          this.hitConfirmFlash = Math.max(this.hitConfirmFlash, 0.85);
+          if (this.state.phase === MATCH_PHASES.PLAY) {
+            this.challenges?.recordCriticalHit();
+          }
+        } else {
+          this.hitConfirmFlash = Math.max(this.hitConfirmFlash, 0.35);
+        }
       }),
       this.events.on('combat:shotFired', () => {
         if (this.state.phase === MATCH_PHASES.PLAY) this.state.shotsFired++;
@@ -700,11 +878,17 @@ export class Game {
       this.events.on('airdrop:phase', (nextPhase) => {
         this.cameraRig.stopSequence();
         this.state.phase = nextPhase;
+        this.cameraRig.triggerTransitionPulse(9.0, 0.03);
+        this.events.emit('ui:sceneWarp', {
+          label: nextPhase === MATCH_PHASES.PARACHUTE ? 'CHUTE DEPLOYED · GLIDE TO CAMPUS' : 'FREEFALL ENGAGED',
+        });
       }),
       this.events.on('airdrop:landed', ({ accuracyBonus = 0, impactSpeed = 7.5 } = {}) => {
         this.cameraRig.stopSequence();
         this.state.phase = MATCH_PHASES.PLAY;
         this.cameraRig.addLandingDip(impactSpeed);
+        this.fx.spawnShockwave(this.playerCtrl.pos, 0x22e6ff, 5.2);
+        this.fx.spawnSmoke(this.playerCtrl.pos, 4);
         this.sfx.land(true);
         if (accuracyBonus > 0) {
           this.state.landingAccuracyBonus = accuracyBonus;
@@ -737,6 +921,7 @@ export class Game {
       this.events.on('loot:pickup', (payload) => {
         if (payload?.type === 'chip') this.state.chipsCollected++;
         if (payload?.type === 'shield') this.shieldFlash = 1.0;
+        if (payload?.pos) this.fx.spawnSparks(payload.pos, payload.color || 0x22e6ff, 10);
         this.sfx.pickup();
         if (payload?.label) this.events.emit('ui:toast', { text: payload.label, type: 'green' });
       }),
@@ -754,7 +939,12 @@ export class Game {
       this.events.on('sfx:crack', () => this.sfx.crack()),
       this.events.on('sfx:shatter', () => this.sfx.shatter()),
       this.events.on('sfx:emp', () => this.sfx.emp()),
-      this.events.on('sfx:botKill', () => this.sfx.botKill()),
+      this.events.on('sfx:botKill', () => {
+        this.sfx.botKill();
+        this.challenges?.recordBotKill();
+        this.shieldFlash = Math.max(this.shieldFlash, 0.45);
+        this.cameraRig.addFovKick(2.8);
+      }),
       this.events.on('sfx:unlock', () => this.sfx.unlock()),
       this.events.on('sfx:finale', () => this.sfx.finale())
     );
@@ -768,7 +958,9 @@ export class Game {
     this.pendingSkipWaiting = skipWaiting;
     this.state.phase = MATCH_PHASES.MATCH_SEARCH;
     this.matchSearchTimer = 1.15;
-    this.lobbyUI?.setMatchSearchProgress(0);
+    const searchLabel =
+      mode === MODES.SHOWDOWN ? 'Breaching Vault Citadel · AUDIT-PRIME...' : 'Preparing Campus Island...';
+    this.lobbyUI?.setMatchSearchProgress(0, searchLabel);
   }
 
   _finishMatchSearch() {
@@ -779,7 +971,9 @@ export class Game {
       this.lobbyScene.dispose();
       this.lobbyScene = null;
     }
+    this.events.emit('ui:sceneWarp', { label: 'ENTERING AKKI UNIVERSE · DEPLOYING' });
     this.startMatch(this.pendingMode, this.pendingSkipWaiting);
+    this.cameraRig.triggerTransitionPulse(10.0, 0);
   }
 
   returnToLobby() {
@@ -805,17 +999,20 @@ export class Game {
     this.lobbyUI?.setRoamState(false);
     this.lobbyUI?.setMatchSearchProgress(null);
     this.lobbyUI?.setVisible(true);
+    this.events.emit('ui:sceneWarp', { label: 'RETURNING TO COMMAND HANGAR' });
   }
 
-  _launchMule9Airdrop() {
+  _launchMule9Airdrop(quickDrop = false) {
     this.waitingArea.exit();
     this.state.phase = MATCH_PHASES.AIRCRAFT;
     this.aircraftElapsed = 0;
-    this.parachute.startAirdrop(this.playerCtrl);
+    this.parachute.startAirdrop(this.playerCtrl, { quickDrop });
     this.cameraRig.yaw = -Math.PI / 2;
     this.cameraRig.playSequence(AIRCRAFT_CINEMATIC_SHOTS, () => this.parachute.shipPos);
+    this.cameraRig.triggerTransitionPulse(11.0, 0.025);
+    this.events.emit('ui:sceneWarp', { label: 'AKKI UNIVERSE VTX-9 DROPSHIP' });
     this.events.emit('ui:toast', {
-      text: 'Mule-9 Approach — Press [SPACE] to Drop over Campus',
+      text: 'Welcome to Akki Universe — Dropping over Campus Plaza!',
       type: 'cyan',
     });
   }
@@ -851,14 +1048,21 @@ export class Game {
 
     this.stats.reset();
     this.inventory.reset();
+    const targetCharId = this.settings.characterId || 'akki';
+    if (this.playerAnim.characterId !== targetCharId) {
+      this.playerAnim.setCharacter(targetCharId, this.settings);
+      this.pillionAnim?.setCharacter(this._pickPillionId(targetCharId), null);
+    } else {
+      this.playerAnim.applyColors(this.settings);
+    }
     this.playerAnim.setWeaponSlot(0);
     this.spawner.reset();
     this.showdownBoss.reset();
     this.zones.reset(this.state);
+    this.challenges?.reset();
     this.hud.reset();
     this.pingMesh.visible = false;
-    this.vehicle.mounted = false;
-    this.vehicle.speed = 0;
+    this.vehicle.resetForMode(mode);
     this.slowmoTimer = 0;
     this.slowmoScale = 1.0;
 
@@ -869,25 +1073,26 @@ export class Game {
       this.state.phase = MATCH_PHASES.PLAY;
       this.parachute.skipToGround();
       this.destructible.unlockAllForShowdown();
-      this.inventory.slots[0].reserve = 240;
-      this.inventory.empCount = 3;
-      this.inventory.consumables.medkit = 2;
-      this.inventory.consumables.shield = 2;
-      this.playerCtrl.setPosition(0, Terrain.getHeightAt(0, 152) + 0.12, 152);
+      this.inventory.slots[0].reserve = 280;
+      this.inventory.empCount = 4;
+      this.inventory.consumables.medkit = 3;
+      this.inventory.consumables.shield = 3;
+      const startY = Terrain.getHeightAt(0, 152) + 0.12;
+      this.playerCtrl.setPosition(0, startY, 152);
       this.playerCtrl.vel.set(0, 0, 0);
       this.playerCtrl.yaw = 0;
       this.cameraRig.yaw = Math.PI;
+      this.cameraRig.triggerTransitionPulse(13.5, 0.03);
+      this.shieldFlash = 0.75;
+      this.events.emit('ui:sceneWarp', { label: 'FINAL SHOWDOWN · VAULT CITADEL BREACH' });
+      this.fx.spawnShockwave(new THREE.Vector3(0, startY, 152), 0x22e6ff, 9.5);
+      this.fx.spawnSparks(new THREE.Vector3(0, startY + 0.9, 152), 0x22e6ff, 26);
+      this.loot.spawn('upgrade', -4.8, 156);
+      this.loot.spawn('ammo', 4.8, 156);
+      this.loot.spawn('shield', 0, 158.5);
       this.showdownBoss.spawn();
-    } else if (mode === MODES.RECRUITER_FAST) {
-      this.state.phase = MATCH_PHASES.PLAY;
-      this.parachute.skipToGround();
-      this.playerCtrl.setPosition(0, Terrain.getHeightAt(0, 10) + 0.1, 10);
-      this.playerCtrl.vel.set(0, 0, 0);
-      this.cameraRig.yaw = 0;
-      this.events.emit('ui:toast', {
-        text: 'Recruiter Fast: Press [E] or Shoot any landmark to resolve!',
-        type: 'green',
-      });
+      } else if (mode === MODES.RECRUITER_FAST) {
+      this._launchMule9Airdrop(true);
     } else if (!skipWaiting) {
       this.state.phase = MATCH_PHASES.WAITING_AREA;
       this.parachute.skipToGround();
@@ -915,6 +1120,7 @@ export class Game {
 
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 2.8);
     if (this.shieldFlash > 0) this.shieldFlash = Math.max(0, this.shieldFlash - dt * 2.2);
+    if (this.hitConfirmFlash > 0) this.hitConfirmFlash = Math.max(0, this.hitConfirmFlash - dt * 5.2);
 
     this.timers.update(simDt);
     this.ocean.update(dt);
@@ -923,10 +1129,15 @@ export class Game {
     const inLobby = p === MATCH_PHASES.LOBBY || p === MATCH_PHASES.MATCH_SEARCH;
 
     if (inLobby) {
+      if (this.hud?.el) this.hud.el.style.display = 'none';
       if (p === MATCH_PHASES.MATCH_SEARCH) {
         this.matchSearchTimer -= dt;
         const pct = 1 - Math.max(0, this.matchSearchTimer) / 1.15;
-        this.lobbyUI?.setMatchSearchProgress(pct);
+        const searchLabel =
+          this.pendingMode === MODES.SHOWDOWN
+            ? 'Breaching Vault Citadel · AUDIT-PRIME...'
+            : 'Preparing Campus Island...';
+        this.lobbyUI?.setMatchSearchProgress(pct, searchLabel);
         if (this.matchSearchTimer <= 0) {
           this._finishMatchSearch();
         }
@@ -936,7 +1147,7 @@ export class Game {
       this.lobbyUI?.setHotspotPrompt(this.lobbyScene?.getNearestHotspot() || null);
       this.music.setLayer('explore');
       this.music.update(dt);
-      this._renderActiveScene(true, elapsed, 0);
+      this._renderActiveScene(true, dt, elapsed, 0);
       return;
     }
 
@@ -958,6 +1169,7 @@ export class Game {
           lookX: 0,
           lookY: 0,
         };
+    this._lastInputData = inputData;
 
     let cloudWhiteout = 0;
 
@@ -972,9 +1184,17 @@ export class Game {
       if (p === MATCH_PHASES.WAITING_AREA) {
         const done = this.waitingArea.update(simDt, elapsed);
         this.playerCtrl.update(simDt, inputData, this.input, this.cameraRig.yaw, inputData.ads);
+        this.cameraRig.getCursorAimRay(inputData.cursorNdcX || 0, inputData.cursorNdcY || 0, this._aimRayOrig, this._aimRayDir);
+        this._aimTargetPos.copy(this._aimRayOrig).addScaledVector(this._aimRayDir, 42);
+        if (!inputData.pointerLocked && inputData.fire) {
+          this.playerCtrl.aimYawOverride = Math.atan2(this._aimRayDir.x, this._aimRayDir.z);
+        } else {
+          this.playerCtrl.aimYawOverride = null;
+        }
         const presetName = this._pickCameraPreset(inputData, false);
         this.playerAnim.update(simDt, elapsed, this.playerCtrl, {
           aimPitch: this.cameraRig.pitch,
+          aimTargetPos: this._aimTargetPos,
           reloadRatio: this.weapon.reloadTimer > 0 ? 1 - this.weapon.reloadTimer / 2.0 : 0,
           isFiring: inputData.fire,
         });
@@ -988,11 +1208,12 @@ export class Game {
           this.playerCtrl,
           this.waitingArea
         );
-        this.cameraRig.update(dt, inputData, this.playerCtrl.pos, {
+        this.cameraRig.update(dt, inputData, this.playerCtrl.renderPos, {
           presetName,
           adsZoom: this.inventory.getActive().cfg.adsZoom,
           playerVel: this.playerCtrl.vel,
           settings: this.settings,
+          leanRoll: this.playerCtrl.localMoveX * 0.65,
         });
         this.physics.step(simDt);
         if (done) this._launchMule9Airdrop();
@@ -1003,7 +1224,8 @@ export class Game {
             this.cameraRig.stopSequence();
           }
         }
-        this.parachute.update(simDt, elapsed, inputData, this.playerCtrl, this.cameraRig.yaw, this.cameraRig.pitch);
+        this.parachute.update(simDt, elapsed, inputData, this.playerCtrl, this.cameraRig.yaw, this.cameraRig.pitch, this.input);
+        this.spawner.updateVisualsDuringDrop(elapsed);
         const dropPreset =
           this.parachute.phase === 'aircraft'
             ? 'Aircraft'
@@ -1027,10 +1249,19 @@ export class Game {
       } else {
         // PLAY or FINALE
         const activeCfg = this.inventory.getActive().cfg;
-        const driving = this.vehicle.update(simDt, inputData, this.playerCtrl, this.cameraRig.yaw);
+        const driving = this.vehicle.update(simDt, inputData, this.playerCtrl, this.cameraRig.yaw, elapsed);
+        if (driving) {
+          this.challenges?.recordBikeHighSpeed(Math.round(Math.abs(this.vehicle.speed) * 3.6));
+        }
 
         if (!driving) {
-          this.playerCtrl.update(simDt, inputData, this.input, this.cameraRig.yaw, inputData.ads);
+          this.cameraRig.getCursorAimRay(inputData.cursorNdcX || 0, inputData.cursorNdcY || 0, this._aimRayOrig, this._aimRayDir);
+          if (!inputData.pointerLocked && (inputData.fire || inputData.ads)) {
+            this.playerCtrl.aimYawOverride = Math.atan2(this._aimRayDir.x, this._aimRayDir.z);
+          } else {
+            this.playerCtrl.aimYawOverride = null;
+          }
+          this.playerCtrl.update(simDt, inputData, this.input, this.cameraRig.yaw, inputData.ads, this.fx);
           this.weapon.update(
             simDt,
             inputData,
@@ -1044,23 +1275,64 @@ export class Game {
           );
         }
 
+        this.cameraRig.getCursorAimRay(inputData.cursorNdcX || 0, inputData.cursorNdcY || 0, this._aimRayOrig, this._aimRayDir);
+        this._aimTargetPos.copy(this._aimRayOrig).addScaledVector(this._aimRayDir, 42);
         this.playerAnim.update(simDt, elapsed, this.playerCtrl, {
           aimPitch: this.cameraRig.pitch,
+          aimTargetPos: this._aimTargetPos,
           reloadRatio: this.weapon.reloadTimer > 0 ? 1 - this.weapon.reloadTimer / activeCfg.reloadTime : 0,
           isFiring: inputData.fire,
           vehicleMounted: driving,
+          vehicleKind: this.vehicle?.activeKind || 'bike',
+          vehicleSteer: this.vehicle.steerInput,
         });
 
+        if (this.playerCtrl.justDoubleJumped) {
+          this.cameraRig.addFovKick(5.0);
+          this.playerCtrl.justDoubleJumped = false;
+        }
+        if (this.playerCtrl.justSlideJumped) {
+          this.cameraRig.addFovKick(4.2);
+          this.playerCtrl.justSlideJumped = false;
+        }
+        if (this.vehicle.justLandedImpact > 4.5) {
+          this.cameraRig.addLandingDip(this.vehicle.justLandedImpact);
+          this.vehicle.justLandedImpact = 0;
+        } else {
+          this.vehicle.justLandedImpact = 0;
+        }
+
         const presetName = this._pickCameraPreset(inputData, driving);
-        this.cameraRig.update(dt, inputData, this.playerCtrl.pos, {
+        const followPos =
+          driving && this.vehicle.activeBike ? this.vehicle.activeBike.pos : this.playerCtrl.renderPos;
+        this.cameraRig.update(dt, inputData, followPos, {
           presetName,
           adsZoom: activeCfg.adsZoom,
           playerVel: this.playerCtrl.vel,
           settings: this.settings,
+          leanRoll: driving
+            ? this.vehicle.steerInput * THREE.MathUtils.clamp(Math.abs(this.vehicle.speed) / 13, 0.4, 1.45)
+            : this.playerCtrl.localMoveX * 0.72 + (this.playerCtrl.turnRateSmooth || 0) * 0.25,
+          boosting: !!this.vehicle?.boosting,
+          vehicleSpeed: driving ? this.vehicle.speed : 0,
+          vehicleKind: this.vehicle?.activeKind || 'bike',
+          airborne: driving ? !this.vehicle.grounded : this.playerCtrl.isAirborne,
+          chaseYaw:
+            driving && this.vehicle.activeBike
+              ? this.vehicle.activeBike.yaw + (this.vehicle.driftAngle || 0) * 0.45
+              : null,
+          walkPhase: this.playerCtrl.walkPhase,
         });
 
         this.stats.update(simDt, this.inventory);
-        this.spawner.update(simDt, elapsed, this.playerCtrl.pos, this.playerCtrl.vel, this.projectiles);
+        this.spawner.update(
+          simDt,
+          elapsed,
+          this.playerCtrl.pos,
+          this.playerCtrl.vel,
+          this.projectiles,
+          driving ? this.vehicle.speed : 0
+        );
         this.showdownBoss.update(simDt, elapsed, this.playerCtrl.pos, this.stats, this.projectiles);
         this.projectiles.update(
           simDt,
@@ -1095,6 +1367,7 @@ export class Game {
     this.nav.update(this.playerCtrl.pos);
     this.buildings.update(dt);
     this.props.update(dt);
+    this._compSkillCooldown = Math.max(0, (this._compSkillCooldown || 0) - dt);
     this.fx.update(simDt);
     this.tracers.update(simDt);
     this.decals.update(simDt);
@@ -1105,7 +1378,7 @@ export class Game {
         : null;
 
     if (this.state.databaseLocked || this.showdownBoss.active) this.music.setLayer('finale');
-    else if (this.state.mode === MODES.CHALLENGE && this.spawner.bots.some((b) => b.alive && b.alerted)) {
+    else if (this.spawner.bots.some((b) => b.alive && b.alerted)) {
       this.music.setLayer('combat');
     } else {
       this.music.setLayer('explore');
@@ -1125,6 +1398,12 @@ export class Game {
       destructible: this.destructible,
       lootPrompt,
       bots: this.spawner.bots,
+      characterCfg: getCharacterConfig(this.settings.characterId || 'akki'),
+      companionCooldown: this._compSkillCooldown || 0,
+      companionCooldownMax: 4.0,
+      cursorNdcX: this._lastInputData?.cursorNdcX || 0,
+      cursorNdcY: this._lastInputData?.cursorNdcY || 0,
+      pointerLocked: !!this.input?.pointerLocked,
       cloudWhiteout,
       aircraftElapsed: this.aircraftElapsed,
     });
@@ -1132,7 +1411,7 @@ export class Game {
     this.mapModal.render(this.playerCtrl.pos, this.spawner.bots);
     this.debug.update(this.loop.fps, this.playerCtrl.pos, this.renderer);
 
-    this._renderActiveScene(false, elapsed, cloudWhiteout);
+    this._renderActiveScene(false, dt, elapsed, cloudWhiteout);
   }
 
   _pickCameraPreset(inputData, driving) {
@@ -1145,7 +1424,7 @@ export class Game {
     return 'Idle';
   }
 
-  _renderActiveScene(inLobby, elapsed, cloudWhiteout) {
+  _renderActiveScene(inLobby, dt, elapsed, cloudWhiteout) {
     const activeScene = inLobby && this.lobbyScene ? this.lobbyScene.scene : this.scene;
     const activeCam = inLobby && this.lobbyScene ? this.lobbyScene.camera : this.camera;
 
@@ -1154,9 +1433,20 @@ export class Game {
       this.colorPass.uniforms.uLowHp.value =
         !inLobby && this.stats.health < 35 ? Math.max(0, (35 - this.stats.health) / 35) : 0;
       const freefallBlur = this.state.phase === MATCH_PHASES.FREEFALL ? 1.0 : 0.0;
-      const sprintBlur = !inLobby && this.playerCtrl.speedRatio > 1.15 ? 0.65 : 0.0;
-      this.colorPass.uniforms.uSprint.value = Math.max(freefallBlur, sprintBlur) * (1 - cloudWhiteout * 0.5);
+      const sprintBlur = !inLobby && this.playerCtrl.sliding ? 0.88 : !inLobby && this.playerCtrl.speedRatio > 1.15 ? 0.68 : 0.0;
+      const bikeBlur =
+        !inLobby && this.vehicle?.mounted
+          ? THREE.MathUtils.clamp((Math.abs(this.vehicle.speed) - 10) / 22 + (this.vehicle.boosting ? 0.44 : 0), 0, 1.0)
+          : 0.0;
+      const targetSprintBlur = Math.max(freefallBlur, sprintBlur, bikeBlur) * (1 - cloudWhiteout * 0.5);
+      this._smoothSprintBlur = THREE.MathUtils.lerp(
+        this._smoothSprintBlur,
+        targetSprintBlur,
+        1 - Math.exp(-9.5 * Math.max(dt || 0.016, 0.001))
+      );
+      this.colorPass.uniforms.uSprint.value = this._smoothSprintBlur;
       this.colorPass.uniforms.uShieldFlash.value = inLobby ? 0 : this.shieldFlash;
+      this.colorPass.uniforms.uHitConfirm.value = inLobby ? 0 : this.hitConfirmFlash;
       this.colorPass.uniforms.uTime.value = elapsed;
     }
 
@@ -1207,6 +1497,7 @@ export class Game {
     this.menus?.dispose();
     this.cards?.dispose();
     this.classic?.dispose();
+    this.challenges?.dispose();
     this.mapModal?.dispose();
     this.settingsModal?.dispose();
     this.debug?.dispose();
@@ -1219,6 +1510,7 @@ export class Game {
     this.fx?.dispose();
     this.parachute?.dispose();
     this.vehicle?.dispose();
+    this.pillionAnim?.dispose();
     this.playerAnim?.dispose();
     this.loot?.dispose();
     this.props?.dispose();

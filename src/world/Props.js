@@ -10,6 +10,9 @@ export class Props {
     this.landmarks = new Map();
     this.animatedScreens = [];
     this.banners = [];
+    this.helices = [];
+    this.bioVats = [];
+    this.motePoints = null;
     this.grassUniforms = { uTime: { value: 0 } };
 
     this.darkMetal = new THREE.MeshStandardMaterial({ color: 0x151e30, roughness: 0.42, metalness: 0.65 });
@@ -45,8 +48,248 @@ export class Props {
     );
 
     this._buildAllLandmarks();
+    this._buildResearchLabDecor();
     this._buildIslandFoliageAndGrass();
     this._buildCampusBanners();
+    this._buildCampusStreetlightsAndBoulders();
+  }
+
+  _buildResearchLabDecor() {
+    // 1. Rotating Holographic DNA Double-Helix Towers at Plaza & Clinical Research Sector
+    const helixSites = [
+      { x: 10.5, z: -10.5, colA: 0x22e6ff, colB: 0x37ff8b },
+      { x: -10.5, z: -10.5, colA: 0xff3df0, colB: 0x22e6ff },
+      { x: -152, z: -30, colA: 0x37ff8b, colB: 0x22e6ff },
+    ];
+    const orbGeo = new THREE.SphereGeometry(0.14, 10, 10);
+    const rungGeo = new THREE.CylinderGeometry(0.035, 0.035, 1.32, 6);
+    const pedGeo = new THREE.CylinderGeometry(0.95, 1.15, 0.42, 16);
+    const emitterGeo = new THREE.CylinderGeometry(0.65, 0.85, 0.14, 16);
+    this.disposables.push(orbGeo, rungGeo, pedGeo, emitterGeo);
+
+    for (const site of helixSites) {
+      const baseY = Terrain.getHeightAt(site.x, site.z);
+      const plinth = new THREE.Group();
+      plinth.position.set(site.x, baseY, site.z);
+
+      const ped = new THREE.Mesh(pedGeo, this.darkMetal);
+      ped.position.y = 0.21;
+      const matA = new THREE.MeshStandardMaterial({ color: site.colA, emissive: site.colA, emissiveIntensity: 1.9 });
+      const matB = new THREE.MeshStandardMaterial({ color: site.colB, emissive: site.colB, emissiveIntensity: 1.9 });
+      this.disposables.push(matA, matB);
+
+      const em = new THREE.Mesh(emitterGeo, matA);
+      em.position.y = 0.48;
+      plinth.add(ped, em);
+
+      const helix = new THREE.Group();
+      helix.position.y = 0.8;
+      const rungs = 7;
+      for (let i = 0; i < rungs; i++) {
+        const y = i * 0.56;
+        const a = i * 0.78;
+        const cx = Math.cos(a) * 0.66;
+        const cz = Math.sin(a) * 0.66;
+
+        const orb1 = new THREE.Mesh(orbGeo, matA);
+        orb1.position.set(cx, y, cz);
+        const orb2 = new THREE.Mesh(orbGeo, matB);
+        orb2.position.set(-cx, y, -cz);
+        const rung = new THREE.Mesh(rungGeo, this.glassMat);
+        rung.position.set(0, y, 0);
+        rung.rotation.order = 'YXZ';
+        rung.rotation.y = -a;
+        rung.rotation.z = Math.PI / 2;
+        helix.add(orb1, orb2, rung);
+      }
+      plinth.add(helix);
+      this.scene.add(plinth);
+      this.helices.push(helix);
+    }
+
+    // 2. Bio-Tech Cryo Incubation Pods & Specimen Chambers around Research Lab & Data Center
+    const vatSites = [
+      { x: -158, z: -18, col: 0x37ff8b },
+      { x: -158, z: -42, col: 0x22e6ff },
+      { x: -10, z: -158, col: 0x22e6ff },
+      { x: 10, z: -158, col: 0xa78bfa },
+      { x: 112, z: -142, col: 0x22e6ff },
+    ];
+    const vatGlassGeo = new THREE.CylinderGeometry(0.55, 0.55, 2.1, 14);
+    const vatCapGeo = new THREE.CylinderGeometry(0.64, 0.64, 0.24, 14);
+    const specGeo = new THREE.OctahedronGeometry(0.28, 1);
+    this.disposables.push(vatGlassGeo, vatCapGeo, specGeo);
+
+    for (const vs of vatSites) {
+      const vy = Terrain.getHeightAt(vs.x, vs.z);
+      const vg = new THREE.Group();
+      vg.position.set(vs.x, vy, vs.z);
+
+      const botCap = new THREE.Mesh(vatCapGeo, this.darkMetal);
+      botCap.position.y = 0.12;
+      const topCap = new THREE.Mesh(vatCapGeo, this.darkMetal);
+      topCap.position.y = 2.34;
+      const vatGlass = new THREE.Mesh(vatGlassGeo, this.glassMat);
+      vatGlass.position.y = 1.23;
+
+      const sMat = new THREE.MeshStandardMaterial({ color: vs.col, emissive: vs.col, emissiveIntensity: 2.0, roughness: 0.2 });
+      this.disposables.push(sMat);
+      const spec = new THREE.Mesh(specGeo, sMat);
+      spec.position.y = 1.23;
+
+      vg.add(botCap, topCap, vatGlass, spec);
+      this.scene.add(vg);
+      this.bioVats.push({ spec, baseY: 1.23, phase: vs.x * 0.13 + vs.z * 0.07 });
+    }
+
+    // 3. Cleanroom Solar Energy Collector Arrays flanking hillside campus approaches
+    if (this.quality.tier !== 'low') {
+      const solarCount = 16;
+      const panelGeo = new THREE.BoxGeometry(2.6, 0.08, 1.5);
+      const standGeo = new THREE.CylinderGeometry(0.08, 0.12, 1.1, 6);
+      const solarMat = new THREE.MeshStandardMaterial({
+        color: 0x0f2744,
+        roughness: 0.14,
+        metalness: 0.82,
+        envMapIntensity: 1.5,
+      });
+      this.disposables.push(panelGeo, standGeo, solarMat);
+      const panels = new THREE.InstancedMesh(panelGeo, solarMat, solarCount);
+      const stands = new THREE.InstancedMesh(standGeo, this.lightSteel, solarCount);
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < solarCount; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const row = Math.floor(i / 2);
+        const sx = side * (36 + (row % 2) * 5.2);
+        const sz = -72 - Math.floor(row / 2) * 14;
+        const sy = Terrain.getHeightAt(sx, sz);
+
+        dummy.position.set(sx, sy + 0.55, sz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        stands.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(sx, sy + 1.1, sz);
+        dummy.rotation.set(0.42, side * 0.2, 0);
+        dummy.updateMatrix();
+        panels.setMatrixAt(i, dummy.matrix);
+      }
+      panels.instanceMatrix.needsUpdate = true;
+      stands.instanceMatrix.needsUpdate = true;
+      this.scene.add(stands, panels);
+    }
+
+    // 4. Ambient Floating Bio-Lab Nano-Motes
+    if (this.quality.tier !== 'low') {
+      const moteCount = this.quality.tier === 'ultra' ? 280 : 180;
+      const mPos = new Float32Array(moteCount * 3);
+      for (let i = 0; i < moteCount; i++) {
+        const a = i * 2.39996;
+        const r = 10 + (i / moteCount) * 195;
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * r;
+        const y = Terrain.getHeightAt(x, z) + 0.9 + ((i * 13) % 45) * 0.12;
+        mPos[i * 3] = x;
+        mPos[i * 3 + 1] = y;
+        mPos[i * 3 + 2] = z;
+      }
+      const mGeo = new THREE.BufferGeometry();
+      mGeo.setAttribute('position', new THREE.BufferAttribute(mPos, 3));
+      const mMat = new THREE.PointsMaterial({
+        color: 0x67e8f9,
+        size: 0.24,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.motePoints = new THREE.Points(mGeo, mMat);
+      this.scene.add(this.motePoints);
+      this.disposables.push(mGeo, mMat);
+    }
+
+    // 5. North Vault Citadel Final Showdown Arena Pylons & Illuminated Ring
+    const arenaPts = [
+      [-15, 160],
+      [15, 160],
+      [-16, 184],
+      [16, 184],
+    ];
+    const pylonGeo = new THREE.CylinderGeometry(0.32, 0.48, 5.2, 8);
+    const pylonRingGeo = new THREE.TorusGeometry(0.68, 0.06, 6, 16);
+    const pylonCoreGeo = new THREE.OctahedronGeometry(0.42, 0);
+    const beamGeo = new THREE.CylinderGeometry(0.16, 0.48, 34, 10, 1, true);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xff3355,
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const pylonGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xff3355,
+      emissive: 0xff3355,
+      emissiveIntensity: 1.9,
+      roughness: 0.2,
+    });
+    this.disposables.push(pylonGeo, pylonRingGeo, pylonCoreGeo, beamGeo, beamMat, pylonGlowMat);
+    for (const [ax, az] of arenaPts) {
+      const ay = Terrain.getHeightAt(ax, az);
+      const pg = new THREE.Group();
+      pg.position.set(ax, ay, az);
+      const col = new THREE.Mesh(pylonGeo, this.darkMetal);
+      col.position.y = 2.6;
+      const ring = new THREE.Mesh(pylonRingGeo, pylonGlowMat);
+      ring.position.y = 4.6;
+      ring.rotation.x = Math.PI / 2;
+      const crystal = new THREE.Mesh(pylonCoreGeo, this.goldMat);
+      crystal.position.y = 5.75;
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.y = 22.8;
+      pg.add(col, ring, crystal, beam);
+      this.scene.add(pg);
+      this.bioVats.push({ spec: crystal, baseY: 5.75, phase: ax * 0.2 + az * 0.1 });
+    }
+    const arenaRingGeo = new THREE.RingGeometry(21.4, 22.0, 64);
+    arenaRingGeo.rotateX(-Math.PI / 2);
+    const innerRingGeo = new THREE.RingGeometry(13.6, 13.9, 64);
+    innerRingGeo.rotateX(-Math.PI / 2);
+    const arenaRingMat = new THREE.MeshBasicMaterial({
+      color: 0xff3355,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const innerRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffd24a,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const arenaY = Terrain.getHeightAt(0, 174) + 0.14;
+    const arenaRing = new THREE.Mesh(arenaRingGeo, arenaRingMat);
+    arenaRing.position.set(0, arenaY, 174);
+    const innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
+    innerRing.position.set(0, arenaY + 0.01, 174);
+    const crownHaloGeo = new THREE.TorusGeometry(14.5, 0.14, 8, 48);
+    const crownHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xff3355,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const crownHalo = new THREE.Mesh(crownHaloGeo, crownHaloMat);
+    crownHalo.position.set(0, arenaY + 12.2, 174);
+    crownHalo.rotation.x = Math.PI * 0.42;
+    this.arenaRingMat = arenaRingMat;
+    this.innerRingMat = innerRingMat;
+    this.arenaCrownHalo = crownHalo;
+    this.scene.add(arenaRing, innerRing, crownHalo);
+    this.disposables.push(arenaRingGeo, innerRingGeo, arenaRingMat, innerRingMat, crownHaloGeo, crownHaloMat);
   }
 
   _makeScreenTex(title, sub, hex) {
@@ -89,11 +332,11 @@ export class Props {
     return m;
   }
 
-  _addPart(group, geo, mat, x, y, z, rx = 0, ry = 0) {
+  _addPart(group, geo, mat, x, y, z, rx = 0, ry = 0, castShadow = false) {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     m.rotation.set(rx, ry, 0);
-    m.castShadow = true;
+    m.castShadow = castShadow;
     m.receiveShadow = true;
     group.add(m);
     this.disposables.push(geo);
@@ -246,16 +489,19 @@ export class Props {
   }
 
   _buildIslandFoliageAndGrass() {
-    // 1. Coastal Palm Trees (instanced trunks + foliage crowns)
+    // 1. Coastal Palm Trees (instanced trunks + layered multi-frond canopies)
     const palmCount = this.quality.tier === 'low' ? 35 : 85;
-    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.32, 6.2, 7);
-    const crownGeo = new THREE.ConeGeometry(2.6, 2.2, 7);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3e2d24, roughness: 0.9 });
-    const crownMat = new THREE.MeshStandardMaterial({ color: 0x18523d, roughness: 0.72 });
-    this.disposables.push(trunkGeo, crownGeo, trunkMat, crownMat);
+    const trunkGeo = new THREE.CylinderGeometry(0.16, 0.34, 6.2, 8);
+    const crownGeo = new THREE.ConeGeometry(2.6, 1.5, 7);
+    const upperCrownGeo = new THREE.ConeGeometry(1.75, 1.35, 7);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x463226, roughness: 0.88 });
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0x185c43, roughness: 0.72 });
+    const upperCrownMat = new THREE.MeshStandardMaterial({ color: 0x227858, roughness: 0.68 });
+    this.disposables.push(trunkGeo, crownGeo, upperCrownGeo, trunkMat, crownMat, upperCrownMat);
 
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, palmCount);
     const crowns = new THREE.InstancedMesh(crownGeo, crownMat, palmCount);
+    const upperCrowns = new THREE.InstancedMesh(upperCrownGeo, upperCrownMat, palmCount);
     const dummy = new THREE.Object3D();
 
     let placed = 0;
@@ -270,44 +516,63 @@ export class Props {
 
       const tiltX = Math.sin(i * 1.7) * 0.14;
       const tiltZ = Math.cos(i * 2.1) * 0.14;
+      const sc = 0.85 + (i % 4) * 0.16;
       dummy.position.set(px, py + 2.9, pz);
       dummy.rotation.set(tiltX, a, tiltZ);
-      dummy.scale.setScalar(0.85 + (i % 4) * 0.16);
+      dummy.scale.setScalar(sc);
       dummy.updateMatrix();
       trunks.setMatrixAt(placed, dummy.matrix);
 
-      dummy.position.set(px + Math.sin(tiltZ) * 1.4, py + 6.1, pz + Math.sin(tiltX) * 1.4);
-      dummy.scale.setScalar(0.9 + (i % 3) * 0.22);
+      dummy.position.set(px + Math.sin(tiltZ) * 1.35, py + 5.95, pz + Math.sin(tiltX) * 1.35);
+      dummy.rotation.set(tiltX * 0.6, a, tiltZ * 0.6);
+      dummy.scale.setScalar(0.95 + (i % 3) * 0.22);
       dummy.updateMatrix();
       crowns.setMatrixAt(placed, dummy.matrix);
+
+      dummy.position.set(px + Math.sin(tiltZ) * 1.45, py + 6.75, pz + Math.sin(tiltX) * 1.45);
+      dummy.rotation.set(tiltX * 0.4, a + 0.45, tiltZ * 0.4);
+      dummy.scale.setScalar(0.88 + (i % 3) * 0.18);
+      dummy.updateMatrix();
+      upperCrowns.setMatrixAt(placed, dummy.matrix);
       placed++;
     }
     trunks.count = placed;
     crowns.count = placed;
+    upperCrowns.count = placed;
     trunks.instanceMatrix.needsUpdate = true;
     crowns.instanceMatrix.needsUpdate = true;
-    this.scene.add(trunks, crowns);
+    upperCrowns.instanceMatrix.needsUpdate = true;
+    this.scene.add(trunks, crowns, upperCrowns);
 
-    // 2. GPU Wind-Swaying Grass Blades (InstancedMesh with custom vertex sway)
+    // 2. GPU Wind-Swaying Grass Blades (traveling gust waves + sunlit tip gradient)
     if (this.quality.tier === 'low') return;
-    const grassCount = this.quality.tier === 'medium' ? 1400 : 2800;
-    const bladeGeo = new THREE.PlaneGeometry(0.16, 0.72, 1, 2);
+    const grassCount = this.quality.tier === 'medium' ? 750 : this.quality.tier === 'ultra' ? 1650 : 1150;
+    const bladeGeo = new THREE.PlaneGeometry(0.19, 0.72, 1, 2);
     bladeGeo.translate(0, 0.36, 0);
     const bladeMat = new THREE.MeshStandardMaterial({
-      color: 0x1e5c4a,
-      roughness: 0.75,
+      color: 0x226952,
+      roughness: 0.72,
+      metalness: 0.05,
       side: THREE.DoubleSide,
     });
     bladeMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.grassUniforms.uTime;
-      shader.vertexShader = `uniform float uTime;\n` + shader.vertexShader;
+      shader.vertexShader = `uniform float uTime;\nvarying float vBladeH;\n` + shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+         vBladeH = uv.y;
          vec4 instPos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-         float sway = sin(uTime * 2.1 + instPos.x * 0.15 + instPos.z * 0.12) * 0.22 * uv.y * uv.y;
+         float gust = sin(uTime * 1.45 - instPos.x * 0.055 + instPos.z * 0.04) * 0.5 + 0.5;
+         float sway = (sin(uTime * 2.4 + instPos.x * 0.16 + instPos.z * 0.13) + gust * 0.85) * 0.21 * uv.y * uv.y;
          transformed.x += sway;
-         transformed.z += sway * 0.45;`
+         transformed.z += sway * 0.48;`
+      );
+      shader.fragmentShader = `varying float vBladeH;\n` + shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+         diffuseColor.rgb = mix(diffuseColor.rgb * 0.52, diffuseColor.rgb * 1.38 + vec3(0.06, 0.09, 0.02), vBladeH);`
       );
     };
     this.disposables.push(bladeGeo, bladeMat);
@@ -372,6 +637,89 @@ export class Props {
     }
   }
 
+  _buildCampusStreetlightsAndBoulders() {
+    // 1. Tactical Road Bollard Streetlights around station approaches
+    const poleGeo = new THREE.CylinderGeometry(0.06, 0.09, 4.6, 8);
+    const armGeo = new THREE.BoxGeometry(0.9, 0.08, 0.12);
+    const bulbGeo = new THREE.BoxGeometry(0.45, 0.06, 0.18);
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.95,
+      roughness: 0.2,
+    });
+    this.disposables.push(poleGeo, armGeo, bulbGeo, bulbMat);
+
+    const lampPositions = [];
+    for (const st of STATIONS) {
+      const ang = st.rotY;
+      const sx = st.pos[0] + Math.cos(ang) * 9.5;
+      const sz = st.pos[1] - Math.sin(ang) * 9.5;
+      lampPositions.push([sx, sz, ang]);
+    }
+    const poles = new THREE.InstancedMesh(poleGeo, this.darkMetal, lampPositions.length);
+    const arms = new THREE.InstancedMesh(armGeo, this.lightSteel, lampPositions.length);
+    const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, lampPositions.length);
+    const dummy = new THREE.Object3D();
+
+    lampPositions.forEach(([lx, lz, rot], idx) => {
+      const ly = Terrain.getHeightAt(lx, lz);
+      dummy.position.set(lx, ly + 2.3, lz);
+      dummy.rotation.set(0, rot, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      poles.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(lx - Math.cos(rot) * 0.38, ly + 4.55, lz + Math.sin(rot) * 0.38);
+      dummy.updateMatrix();
+      arms.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(lx - Math.cos(rot) * 0.62, ly + 4.49, lz + Math.sin(rot) * 0.62);
+      dummy.updateMatrix();
+      bulbs.setMatrixAt(idx, dummy.matrix);
+    });
+    poles.instanceMatrix.needsUpdate = true;
+    arms.instanceMatrix.needsUpdate = true;
+    bulbs.instanceMatrix.needsUpdate = true;
+    this.scene.add(poles, arms, bulbs);
+
+    // 2. Sculpted Island Boulders along hills & coastline
+    if (this.quality.tier === 'low') return;
+    const rockCount = 70;
+    const rockGeo = new THREE.DodecahedronGeometry(1.0, 1);
+    const rPos = rockGeo.attributes.position;
+    for (let i = 0; i < rPos.count; i++) {
+      const x = rPos.getX(i);
+      const y = rPos.getY(i);
+      const z = rPos.getZ(i);
+      const d = 0.82 + 0.18 * Math.sin(x * 2.4 + y * 1.9) + 0.12 * Math.cos(z * 2.7 - x * 1.5);
+      rPos.setXYZ(i, x * d, y * d, z * d);
+    }
+    rockGeo.computeVertexNormals();
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x2d3b52, roughness: 0.85, metalness: 0.14 });
+    this.disposables.push(rockGeo, rockMat);
+    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+    let rPlaced = 0;
+    for (let i = 0; i < rockCount * 3 && rPlaced < rockCount; i++) {
+      const a = i * 2.39996 + 0.7;
+      const r = 45 + ((i * 53) % 210);
+      const rx = Math.cos(a) * r;
+      const rz = Math.sin(a) * r;
+      if (Terrain.isOnRoadOrPad(rx, rz)) continue;
+      const ry = Terrain.getHeightAt(rx, rz);
+      if (ry < 0.2) continue;
+      dummy.position.set(rx, ry + 0.35, rz);
+      dummy.rotation.set(i * 0.5, i * 1.1, i * 0.3);
+      dummy.scale.set(1.1 + (i % 4) * 0.55, 0.7 + (i % 3) * 0.35, 1.0 + (i % 5) * 0.45);
+      dummy.updateMatrix();
+      rocks.setMatrixAt(rPlaced, dummy.matrix);
+      rPlaced++;
+    }
+    rocks.count = rPlaced;
+    rocks.instanceMatrix.needsUpdate = true;
+    this.scene.add(rocks);
+  }
+
   update(dt) {
     this.grassUniforms.uTime.value += dt;
     const t = this.grassUniforms.uTime.value;
@@ -384,14 +732,30 @@ export class Props {
       trophy.weakPointMesh.rotation.y += dt * 1.6;
     }
 
-    // Lightweight banner wave
+    for (const h of this.helices) {
+      h.rotation.y += dt * 0.9;
+    }
+    for (const v of this.bioVats) {
+      v.spec.rotation.y += dt * 1.4;
+      v.spec.position.y = v.baseY + Math.sin(t * 2.4 + v.phase) * 0.22;
+    }
+    if (this.motePoints) {
+      this.motePoints.rotation.y += dt * 0.015;
+    }
+    if (this.arenaCrownHalo) {
+      this.arenaCrownHalo.rotation.y += dt * 0.45;
+      this.arenaCrownHalo.rotation.z = Math.sin(t * 0.9) * 0.12;
+    }
+    if (this.arenaRingMat && this.innerRingMat) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
+      this.arenaRingMat.opacity = 0.32 + pulse * 0.24;
+      this.innerRingMat.opacity = 0.22 + (1 - pulse) * 0.22;
+    }
+
+    // Zero-allocation gentle cloth wave (avoids per-frame vertex buffer re-uploads)
     for (const b of this.banners) {
-      const pos = b.mesh.geometry.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const yNorm = Math.max(0, (1.4 - pos.getY(i)) / 2.8);
-        pos.setZ(i, Math.sin(t * 3.8 + b.seed + yNorm * 4.0) * 0.16 * yNorm);
-      }
-      pos.needsUpdate = true;
+      b.mesh.rotation.y = Math.sin(t * 2.8 + b.seed) * 0.14;
+      b.mesh.rotation.z = Math.cos(t * 2.2 + b.seed) * 0.05;
     }
   }
 

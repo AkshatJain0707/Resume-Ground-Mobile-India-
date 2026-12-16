@@ -33,54 +33,56 @@ export function resolveQualityProfile(setting = 'auto', isSoftwareGl = false, ov
   const profiles = {
     ultra: {
       tier: 'ultra',
-      dpr: Math.min(window.devicePixelRatio || 1, 2),
+      dpr: Math.min(window.devicePixelRatio || 1, 1.35),
       resScale: 1.0,
       shadows: true,
-      shadowMapSize: 2048,
-      shadowDist: 75,
+      shadowMapSize: 1024,
+      shadowDist: 62,
       bloom: true,
-      gtao: !mobile,
-      dof: !mobile,
+      gtao: false,
+      dof: false,
       motionBlur: true,
       colorGrade: true,
-      smaa: !mobile,
+      smaa: false,
+      msaa: false,
       volumetrics: true,
       antialias: true,
-      maxFragments: 80,
+      maxFragments: 72,
     },
     high: {
       tier: 'high',
-      dpr: Math.min(window.devicePixelRatio || 1, 1.75),
+      dpr: Math.min(window.devicePixelRatio || 1, 1.1),
       resScale: 1.0,
       shadows: true,
-      shadowMapSize: 2048,
-      shadowDist: 62,
+      shadowMapSize: 1024,
+      shadowDist: 48,
       bloom: true,
-      gtao: !mobile,
-      dof: !mobile,
+      gtao: false,
+      dof: false,
       motionBlur: true,
       colorGrade: true,
-      smaa: !mobile,
+      smaa: false,
+      msaa: false,
       volumetrics: true,
       antialias: true,
-      maxFragments: 68,
+      maxFragments: 60,
     },
     medium: {
       tier: 'medium',
-      dpr: Math.min(window.devicePixelRatio || 1, 1.35),
-      resScale: mobile ? 0.85 : 0.92,
+      dpr: Math.min(window.devicePixelRatio || 1, 1.0),
+      resScale: mobile ? 0.85 : 1.0,
       shadows: true,
-      shadowMapSize: 1024,
-      shadowDist: 46,
-      bloom: !mobile,
+      shadowMapSize: 512,
+      shadowDist: 38,
+      bloom: false,
       gtao: false,
       dof: false,
       motionBlur: false,
-      colorGrade: true,
+      colorGrade: false,
       smaa: false,
       volumetrics: true,
       antialias: true,
-      maxFragments: 56,
+      maxFragments: 52,
     },
     low: {
       tier: 'low',
@@ -110,19 +112,19 @@ export function resolveQualityProfile(setting = 'auto', isSoftwareGl = false, ov
 export class AutoQualityScaler {
   constructor(initialTier = 'high', isSoftwareGl = false, onTierChange = null) {
     this.tier = initialTier;
-    this.maxTier = isSoftwareGl ? 'low' : isMobileDevice() ? 'high' : 'ultra';
+    this.maxTier = isSoftwareGl ? 'low' : 'high';
     this.isSoftwareGl = isSoftwareGl;
     this.onTierChange = onTierChange;
     this._windowTime = 0;
     this._frameCount = 0;
-    this._cooldown = 5.0;
+    this._cooldown = 2.5;
   }
 
   setBaseTier(tier) {
     this.tier = tier;
     this._windowTime = 0;
     this._frameCount = 0;
-    this._cooldown = 5.0;
+    this._cooldown = 2.5;
   }
 
   update(dt, enabled) {
@@ -131,7 +133,7 @@ export class AutoQualityScaler {
 
     this._windowTime += dt;
     this._frameCount++;
-    if (this._windowTime < 3.0) return;
+    if (this._windowTime < 1.2) return;
 
     const avgFps = this._frameCount / this._windowTime;
     this._windowTime = 0;
@@ -141,13 +143,13 @@ export class AutoQualityScaler {
     const idx = TIER_ORDER.indexOf(this.tier);
     const maxIdx = TIER_ORDER.indexOf(this.maxTier);
 
-    if (avgFps < 40 && idx > 0) {
+    if (avgFps < 50 && idx > 0) {
       this.tier = TIER_ORDER[idx - 1];
-      this._cooldown = 5.0;
+      this._cooldown = 1.6;
       this.onTierChange?.(this.tier);
-    } else if (avgFps > 58 && idx < maxIdx) {
+    } else if (avgFps > 57 && idx < maxIdx) {
       this.tier = TIER_ORDER[idx + 1];
-      this._cooldown = 5.0;
+      this._cooldown = 3.0;
       this.onTierChange?.(this.tier);
     }
   }

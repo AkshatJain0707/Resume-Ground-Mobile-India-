@@ -161,7 +161,12 @@ export const ROAD_LINKS = [
 ];
 
 export const BOT_SPAWN_MARKERS = [
+  [-15, -24],
+  [18, -22],
+  [0, -48],
   [0, -96],
+  [-84, -30],
+  [84, -30],
   [-92, -78],
   [92, -82],
   [-96, 54],
@@ -169,6 +174,23 @@ export const BOT_SPAWN_MARKERS = [
   [0, 108],
   [-54, -148],
   [66, 144],
+];
+
+// Tactical landing-perimeter, road-checkpoint, and destination-guard interceptors
+export const CAMPUS_INTERCEPTORS = [
+  { pos: [-15, -24], kind: 'drone' },
+  { pos: [18, -22], kind: 'blocker' },
+  { pos: [0, -52], kind: 'blocker' },
+  { pos: [0, -104], kind: 'blocker' },
+  { pos: [-84, -30], kind: 'blocker' },
+  { pos: [84, -30], kind: 'blocker' },
+  { pos: [-118, -116], kind: 'drone' },
+  { pos: [106, -132], kind: 'drone' },
+  { pos: [-112, 98], kind: 'drone' },
+  { pos: [112, 98], kind: 'drone' },
+  { pos: [0, 108], kind: 'blocker' },
+  { pos: [-14, 174], kind: 'blocker' },
+  { pos: [14, 174], kind: 'drone' },
 ];
 
 export const LOOT_SPAWN_MARKERS = [

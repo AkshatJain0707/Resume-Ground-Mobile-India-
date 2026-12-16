@@ -26,12 +26,51 @@ export class WaitingArea {
     this._buildDeck();
   }
 
+  _makeDeckMaps() {
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#111d35';
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= size; i += 64) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(size, i);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+    ctx.fillRect(4, 4, 56, 56);
+    ctx.fillRect(132, 132, 56, 56);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(16, 16);
+    this.disposables.push(tex);
+    return tex;
+  }
+
   _buildDeck() {
+    const deckTex = this._makeDeckMaps();
     const deckGeo = new THREE.BoxGeometry(80, 0.8, 80);
     const deckMat = new THREE.MeshStandardMaterial({
-      color: 0x0b1324,
-      roughness: 0.34,
-      metalness: 0.68,
+      map: deckTex,
+      bumpMap: deckTex,
+      bumpScale: 0.025,
+      color: 0x13223f,
+      roughness: 0.26,
+      metalness: 0.78,
+      envMapIntensity: 1.45,
     });
     const deck = new THREE.Mesh(deckGeo, deckMat);
     deck.position.y = -0.4;
@@ -100,18 +139,34 @@ export class WaitingArea {
       this.group.add(b);
     }
 
-    // Docked Mule-9 orbital shuttle hovering above North edge
-    const muleGroup = new THREE.Group();
-    muleGroup.position.set(0, 13.5, -39);
-    const mFuseGeo = new THREE.BoxGeometry(3.2, 2.2, 11.5);
-    const mWingGeo = new THREE.BoxGeometry(16, 0.35, 3.0);
+    // Docked Mule-9 orbital shuttle hovering above North edge with dual plasma engines
+    this.muleGroup = new THREE.Group();
+    this.muleGroup.position.set(0, 13.5, -39);
+    const mFuseGeo = new THREE.CylinderGeometry(1.4, 1.8, 12.2, 12);
+    mFuseGeo.rotateX(Math.PI / 2);
+    const mWingGeo = new THREE.BoxGeometry(17.5, 0.32, 3.2);
+    const mThrustGeo = new THREE.ConeGeometry(0.65, 2.4, 10);
+    mThrustGeo.rotateX(Math.PI / 2);
+    const mThrustMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.82,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
     const mFuse = new THREE.Mesh(mFuseGeo, pylonMat);
     const mWing = new THREE.Mesh(mWingGeo, railMat);
-    mWing.position.set(0, 0.5, 0.8);
-    muleGroup.add(mFuse, mWing);
-    this.group.add(muleGroup);
+    mWing.position.set(0, 0.45, 0.6);
+    for (const sx of [-2.4, 2.4]) {
+      const th = new THREE.Mesh(mThrustGeo, mThrustMat);
+      th.position.set(sx, 0.2, 6.4);
+      this.muleGroup.add(th);
+    }
+    this.muleGroup.add(mFuse, mWing);
+    this.group.add(this.muleGroup);
 
     const dummyGeo = new THREE.OctahedronGeometry(0.65, 0);
+    const ringGeo = new THREE.TorusGeometry(0.95, 0.04, 8, 24);
     const pedGeo = new THREE.CylinderGeometry(0.5, 0.65, 1.2, 12);
     const pedMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.6 });
     this.disposables.push(
@@ -129,7 +184,10 @@ export class WaitingArea {
       barrierGeo,
       mFuseGeo,
       mWingGeo,
+      mThrustGeo,
+      mThrustMat,
       dummyGeo,
+      ringGeo,
       pedGeo,
       pedMat
     );
@@ -144,16 +202,24 @@ export class WaitingArea {
       const dMat = new THREE.MeshStandardMaterial({
         color: 0xff3df0,
         emissive: 0xff3df0,
-        emissiveIntensity: 1.6,
+        emissiveIntensity: 1.75,
+        roughness: 0.2,
       });
       const dMesh = new THREE.Mesh(dummyGeo, dMat);
       dMesh.position.set(x, 1.9, z);
       dMesh.userData = { waitDummyIdx: i };
+
+      const halo = new THREE.Mesh(ringGeo, railMat);
+      halo.position.set(0, 0, 0);
+      halo.rotation.x = Math.PI * 0.38;
+      dMesh.add(halo);
+
       this.group.add(dMesh);
       this.disposables.push(dMat);
 
       this.dummies.push({
         mesh: dMesh,
+        halo,
         hp: 60,
         respawnTimer: 0,
         label: SKILL_DUMMIES[i],
@@ -200,6 +266,9 @@ export class WaitingArea {
   update(dt, elapsed) {
     if (!this.active) return false;
     this.timer = Math.max(0, this.timer - dt);
+    if (this.muleGroup) {
+      this.muleGroup.position.y = 13.5 + Math.sin(elapsed * 2.0) * 0.45;
+    }
     for (let i = 0; i < this.dummies.length; i++) {
       const d = this.dummies[i];
       if (!d.mesh.visible) {
@@ -210,6 +279,8 @@ export class WaitingArea {
         }
       } else {
         d.mesh.rotation.y = elapsed * 1.5 + i;
+        d.mesh.position.y = 1.95 + Math.sin(elapsed * 2.8 + i) * 0.14;
+        if (d.halo) d.halo.rotation.z = elapsed * 2.2;
       }
     }
     return this.timer <= 0;

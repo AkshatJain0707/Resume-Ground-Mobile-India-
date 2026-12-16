@@ -11,11 +11,11 @@ export class Menus {
     this.backdrop.className = 'cdc-modal-backdrop';
     this.backdrop.innerHTML = `
       <div class="cdc-card cdc-card-wide" role="dialog" aria-modal="true">
-        <div class="cdc-card-kicker" data-kicker>CLINICAL DATA CAMPUS</div>
+        <div class="cdc-card-kicker" data-kicker>RGMI · RESUME GROUND MOBILE INDIA · CLINICAL DATA OPS</div>
         <div class="cdc-card-header">
           <div>
             <h2 class="cdc-card-title" data-title>${content.owner.name}</h2>
-            <p class="cdc-card-sub" data-sub>${content.owner.title} · ${content.owner.location}</p>
+            <p class="cdc-card-sub" data-sub>${content.owner.title}</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="cdc-btn cdc-btn-gold" data-classic>Classic Resume</button>
@@ -81,7 +81,8 @@ export class Menus {
         : 100;
 
     this.kickerEl.textContent = 'CLINICAL TRIAL MILESTONE · CLEAN SWEEP';
-    this.titleEl.textContent = 'DATABASE LOCKED — VICTORY';
+    const grade = secs <= 90 && acc >= 45 ? 'S-RANK ARCHITECT' : secs <= 180 ? 'A-RANK CLEAN SWEEP' : 'VERIFIED CLEAR';
+    this.titleEl.textContent = `DATABASE LOCKED — ${grade}`;
     this.subEl.textContent = `${content.owner.name} · Final Rank: ${RANKS[this.state.rankIndex].name}`;
     const bossStatus = this.state.boss?.defeated ? 'AUDIT-PRIME Neutralised' : 'Vault Secured';
     this.bodyEl.innerHTML = `
@@ -96,6 +97,7 @@ export class Menus {
       <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;">
         <button type="button" class="cdc-btn" data-again>Play Again</button>
         <button type="button" class="cdc-btn cdc-btn-danger" data-showdown>Final Showdown</button>
+        <button type="button" class="cdc-btn cdc-btn-gold" data-challenge>Resume Challenge [J]</button>
         <button type="button" class="cdc-btn cdc-btn-gold" data-lobby>Return to 3D Lobby</button>
         <button type="button" class="cdc-btn cdc-btn-mag" data-view-classic>Open Classic Resume</button>
       </div>
@@ -111,6 +113,11 @@ export class Menus {
       this.hide();
       this.callbacks.onStartMode(MODES.SHOWDOWN);
     });
+    this.bodyEl.querySelector('[data-challenge]').addEventListener('click', () => {
+      this.state.activeModal = null;
+      this.hide();
+      this.events.emit('ui:openChallenge');
+    });
     this.bodyEl.querySelector('[data-lobby]').addEventListener('click', () => {
       this.state.activeModal = null;
       this.hide();
@@ -125,15 +132,21 @@ export class Menus {
   }
 
   renderDefeat() {
-    this.kickerEl.textContent = 'SYSTEM INTEGRITY DEPLETED';
-    this.titleEl.textContent = 'Signal Lost on Campus Island';
+    this.kickerEl.textContent =
+      this.state.mode === MODES.SHOWDOWN ? 'FINAL SHOWDOWN · VAULT CITADEL FALLBACK' : 'SYSTEM INTEGRITY DEPLETED';
+    this.titleEl.textContent =
+      this.state.mode === MODES.SHOWDOWN ? 'AUDIT-PRIME Overwhelmed Your Signal' : 'Signal Lost on Campus Island';
+    const bossLine =
+      this.state.boss?.active && this.state.boss.maxHp > 0
+        ? ` · AUDIT-PRIME HP: <strong>${Math.ceil((this.state.boss.hp / this.state.boss.maxHp) * 100)}%</strong>`
+        : '';
     this.subEl.textContent = `Queries Resolved: ${this.state.resolvedQueries} / ${this.state.totalQueries} · Rank: ${RANKS[this.state.rankIndex].name}`;
     this.bodyEl.innerHTML = `
       <p class="cdc-entry-desc">
-        Glitch Drones neutralised: <strong>${this.state.kills}</strong> · Data Chips: <strong>${this.state.chipsCollected}</strong>
+        Glitch Drones neutralised: <strong>${this.state.kills}</strong> · Data Chips: <strong>${this.state.chipsCollected}</strong>${bossLine}
       </p>
       <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;">
-        <button type="button" class="cdc-btn" data-retry>Retry Challenge</button>
+        <button type="button" class="cdc-btn" data-retry>${this.state.mode === MODES.SHOWDOWN ? 'Retry Final Showdown' : 'Retry Challenge'}</button>
         <button type="button" class="cdc-btn cdc-btn-gold" data-fast>Switch to Recruiter Fast</button>
         <button type="button" class="cdc-btn" data-lobby>Return to 3D Lobby</button>
       </div>

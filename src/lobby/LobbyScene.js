@@ -3,11 +3,14 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { PlayerAnim } from '../player/PlayerAnim.js';
+import { CHARACTERS } from '../player/Characters.config.js';
+import { Vehicle } from '../player/Vehicle.js';
 
 const CAMERA_PRESETS = {
-  full: { pos: [0.18, 1.46, 4.25], target: [0, 1.02, 0], focus: 4.28 },
+  full: { pos: [0.18, 1.48, 4.35], target: [0, 1.02, -0.08], focus: 4.38 },
   visor: { pos: [0.12, 1.62, 1.58], target: [0, 1.56, 0.04], focus: 1.58 },
   weapon: { pos: [-0.58, 1.24, 1.76], target: [-0.14, 1.14, 0.26], focus: 1.62 },
+  companion: { pos: [1.05, 0.94, 2.35], target: [0.55, 0.62, 0.14], focus: 2.3 },
 };
 
 const LOBBY_HOTSPOTS = [
@@ -23,6 +26,10 @@ const LOBBY_OBSTACLES = [
   { x: -4.45, z: -4.65, r: 0.95 },
   { x: 4.4, z: -4.3, r: 0.78 },
   { x: 0, z: -9.2, r: 0.72 },
+  { x: -1.85, z: -1.9, r: 0.58 },
+  { x: 1.85, z: -1.9, r: 0.58 },
+  { x: -2.35, z: -4.2, r: 0.58 },
+  { x: 2.35, z: -4.2, r: 0.58 },
 ];
 
 /**
@@ -41,6 +48,8 @@ export class LobbyScene {
     this.isInputBlocked = opts.isInputBlocked || (() => false);
     this.onRoamChange = opts.onRoamChange || null;
     this.onHotspotTrigger = opts.onHotspotTrigger || null;
+    this.onCamPresetChange = opts.onCamPresetChange || null;
+    this.onCharacterStep = opts.onCharacterStep || null;
     this.disposables = [];
 
     this.scene = new THREE.Scene();
@@ -100,10 +109,17 @@ export class LobbyScene {
     this._buildShowdownTerminal();
     this._buildAtmosphere();
 
-    this.playerAnim = new PlayerAnim(this.scene, null);
-    this.playerAnim.root.position.set(0, 0.19, 0);
-    this.playerAnim.root.rotation.y = this.turntableYaw;
+    this.activeCharacterId = settings?.characterId || 'akki';
+    this.charPool = new Map();
+    this.squadMates = [];
+    this._charTargets = new Map();
+    for (const cfg of CHARACTERS) {
+      const anim = new PlayerAnim(this.scene, null, cfg.id, { withCompanion: true });
+      this.charPool.set(cfg.id, anim);
+    }
+    this.playerAnim = this.charPool.get(this.activeCharacterId) || this.charPool.get('akki');
     this.playerAnim.applyColors(settings);
+    this._arrangeSquadSlots(0, true);
 
     this.setSkyPreset(settings?.skyPreset || 'golden_dusk');
     this._bindControls();
@@ -120,7 +136,7 @@ export class LobbyScene {
       const roomEnv = new RoomEnvironment();
       const rt = pmrem.fromScene(roomEnv, 0.04);
       this.scene.environment = rt.texture;
-      this.scene.environmentIntensity = 0.85;
+      this.scene.environmentIntensity = 0.96;
       this._track(rt);
       roomEnv.dispose();
       pmrem.dispose();
@@ -130,48 +146,49 @@ export class LobbyScene {
   }
 
   _buildLights() {
-    this.hemiLight = new THREE.HemisphereLight(0x9bc7ff, 0x0c1428, 0.85);
+    this.hemiLight = new THREE.HemisphereLight(0x9bc7ff, 0x0c1428, 0.72);
     this.scene.add(this.hemiLight);
 
-    // Warm-white hero key spotlight with soft shadows
-    const key = new THREE.SpotLight(0xfff1dc, 34, 24, Math.PI * 0.28, 0.55, 1.15);
+    // Balanced warm-white hero key spotlight (rich shadows, zero suit overexposure)
+    const key = new THREE.SpotLight(0xfff1dc, 19, 24, Math.PI * 0.28, 0.62, 1.2);
     key.position.set(2.8, 5.4, 3.6);
     key.target.position.set(0, 1.05, 0);
     if (!this.isSoftwareGl) {
       key.castShadow = true;
-      key.shadow.mapSize.set(1024, 1024);
+      const smSize = this.qualityTier === 'ultra' ? 1024 : 512;
+      key.shadow.mapSize.set(smSize, smSize);
       key.shadow.bias = -0.0002;
       key.shadow.normalBias = 0.02;
     }
     this.scene.add(key, key.target);
 
-    // Dual dramatic BGMI rim lights (electric cyan + warm amber/magenta)
-    const rimCyan = new THREE.DirectionalLight(0x22e6ff, 1.85);
+    // Restrained dual dramatic rim lights (electric cyan + warm amber)
+    const rimCyan = new THREE.DirectionalLight(0x22e6ff, 0.85);
     rimCyan.position.set(-3.8, 2.6, -3.4);
     this.scene.add(rimCyan);
 
-    const rimAmber = new THREE.DirectionalLight(0xff8c3a, 1.45);
+    const rimAmber = new THREE.DirectionalLight(0xff8c3a, 0.68);
     rimAmber.position.set(3.8, 2.4, -3.6);
     this.scene.add(rimAmber);
 
     // Hangar bay warm spill from open rear apron
-    this.bayBackLight = new THREE.PointLight(0xffa94d, 26, 26, 1.4);
+    this.bayBackLight = new THREE.PointLight(0xffa94d, 20, 26, 1.4);
     this.bayBackLight.position.set(0, 4.2, -16.5);
     this.scene.add(this.bayBackLight);
 
-    // Under-pedestal hero bounce
-    const pedBounce = new THREE.PointLight(0x22e6ff, 6.5, 5.5, 1.6);
+    // Subtle under-pedestal bounce (doesn't wash out boots/coat)
+    const pedBounce = new THREE.PointLight(0x22e6ff, 1.8, 5.0, 1.8);
     pedBounce.position.set(0, 0.45, 0.8);
     this.scene.add(pedBounce);
 
-    // Studio softbox RectAreaLights on GPU WebGL
-    if (!this.isSoftwareGl && this.qualityTier !== 'low') {
+    // Studio softbox RectAreaLights on Ultra tier GPU WebGL (gentle fill)
+    if (!this.isSoftwareGl && this.qualityTier === 'ultra') {
       RectAreaLightUniformsLib.init();
-      const leftSoftbox = new THREE.RectAreaLight(0x38bdf8, 4.2, 2.8, 4.0);
+      const leftSoftbox = new THREE.RectAreaLight(0x38bdf8, 2.1, 2.8, 4.0);
       leftSoftbox.position.set(-4.2, 2.4, 1.2);
       leftSoftbox.lookAt(0, 1.1, 0);
 
-      const rightSoftbox = new THREE.RectAreaLight(0xfbbf24, 3.2, 2.4, 3.6);
+      const rightSoftbox = new THREE.RectAreaLight(0xfbbf24, 1.6, 2.4, 3.6);
       rightSoftbox.position.set(4.2, 2.2, 1.4);
       rightSoftbox.lookAt(0, 1.1, 0);
 
@@ -239,9 +256,12 @@ export class LobbyScene {
     floorGeo.rotateX(-Math.PI / 2);
     const floorMat = new THREE.MeshStandardMaterial({
       map: deckTex,
-      color: 0x101c33,
-      roughness: 0.28,
-      metalness: 0.72,
+      bumpMap: deckTex,
+      bumpScale: 0.02,
+      color: 0x13223d,
+      roughness: 0.24,
+      metalness: 0.78,
+      envMapIntensity: 1.45,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.receiveShadow = true;
@@ -249,9 +269,9 @@ export class LobbyScene {
     this._track(floorGeo);
     this._track(floorMat);
 
-    // Real-time planar mirror deck inlay around central deployment pad (GPU WebGL)
-    if (!this.isSoftwareGl && this.qualityTier !== 'low') {
-      const mirrorSize = this.qualityTier === 'high' || this.qualityTier === 'ultra' ? 768 : 512;
+    // Real-time planar mirror deck inlay on Ultra tier only (avoids 2x full-scene render cost on High/default)
+    if (!this.isSoftwareGl && this.qualityTier === 'ultra') {
+      const mirrorSize = 512;
       const mirrorGeo = new THREE.CircleGeometry(4.35, 48);
       const reflector = new Reflector(mirrorGeo, {
         clipBias: 0.003,
@@ -327,11 +347,13 @@ export class LobbyScene {
     tier2.position.y = 0.145;
     tier2.receiveShadow = true;
 
-    // Glowing cyan bevel ring
-    const ringGeo = new THREE.RingGeometry(1.13, 1.21, 8);
+    // Glowing cyan bevel ring (subdued so it frames the boots cleanly)
+    const ringGeo = new THREE.RingGeometry(1.13, 1.18, 8);
     ringGeo.rotateX(-Math.PI / 2);
-    const ringMesh = new THREE.Mesh(ringGeo, cyanGlow);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x16a3c7 });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
     ringMesh.position.y = 0.193;
+    this._track(ringMat);
 
     // Contact shadow disc directly beneath boots
     const shadowCanvas = document.createElement('canvas');
@@ -355,7 +377,7 @@ export class LobbyScene {
     const contactShadow = new THREE.Mesh(contactGeo, contactMat);
     contactShadow.position.y = 0.195;
 
-    // Outer segmented holo-ring (rotates gently counter to pedestal)
+    // Outer segmented holo-ring (rotates gently counter to pedestal) + subtle showroom pedestal aura veil
     this.holoRingGroup = new THREE.Group();
     const arcGeo = new THREE.RingGeometry(1.66, 1.72, 14, 1, 0, Math.PI * 0.36);
     arcGeo.rotateX(-Math.PI / 2);
@@ -365,6 +387,89 @@ export class LobbyScene {
       arc.position.y = 0.016;
       this.holoRingGroup.add(arc);
     }
+    const outerArcGeo = new THREE.RingGeometry(2.02, 2.06, 20, 1, 0, Math.PI * 0.28);
+    outerArcGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 6; i++) {
+      const oArc = new THREE.Mesh(outerArcGeo, i % 2 === 0 ? amberGlow : cyanGlow);
+      oArc.rotation.y = (i * Math.PI) / 3 + 0.25;
+      oArc.position.y = 0.014;
+      this.holoRingGroup.add(oArc);
+    }
+    const auraConeGeo = this._track(new THREE.CylinderGeometry(1.16, 1.56, 2.2, 24, 1, true));
+    const auraConeMat = this._track(
+      new THREE.MeshBasicMaterial({
+        color: 0x22e6ff,
+        transparent: true,
+        opacity: 0.045,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    const auraCone = new THREE.Mesh(auraConeGeo, auraConeMat);
+    auraCone.position.y = 1.25;
+    this.holoRingGroup.add(auraCone);
+    this._track(outerArcGeo);
+
+    // Squad standee pedestals flanking the hero bay (all 4 non-active squadmates)
+    this.squadPadGeo = this._track(new THREE.CylinderGeometry(0.58, 0.68, 0.08, 8));
+    this.squadRingGeo = this._track(new THREE.RingGeometry(0.56, 0.62, 8));
+    this.squadRingGeo.rotateX(-Math.PI / 2);
+    for (const [sx, sz] of [
+      [-1.85, -1.9],
+      [1.85, -1.9],
+      [-2.35, -4.2],
+      [2.35, -4.2],
+    ]) {
+      const pad = new THREE.Mesh(this.squadPadGeo, baseMat);
+      pad.position.set(sx, 0.04, sz);
+      pad.receiveShadow = true;
+      const sRing = new THREE.Mesh(this.squadRingGeo, sx > 0 ? amberGlow : cyanGlow);
+      sRing.position.set(sx, 0.084, sz);
+      this.scene.add(pad, sRing);
+    }
+
+    // Overhead Hangar Banner Signage: RESUME GROUND MOBILE INDIA (RGMI)
+    const signCanvas = document.createElement('canvas');
+    signCanvas.width = 1024;
+    signCanvas.height = 192;
+    const sctx = signCanvas.getContext('2d');
+    const bgGrad = sctx.createLinearGradient(0, 0, 1024, 192);
+    bgGrad.addColorStop(0, '#071022');
+    bgGrad.addColorStop(0.5, '#0c1833');
+    bgGrad.addColorStop(1, '#071022');
+    sctx.fillStyle = bgGrad;
+    sctx.fillRect(0, 0, 1024, 192);
+    sctx.strokeStyle = '#fbbf24';
+    sctx.lineWidth = 5;
+    sctx.strokeRect(8, 8, 1008, 176);
+
+    // Draw Tricolor Tactical Emblem Chevrons on Left & Right Wings
+    const drawWing = (x, dir) => {
+      sctx.fillStyle = '#ff9933';
+      sctx.fillRect(x, 42, dir * 72, 16);
+      sctx.fillStyle = '#f8fafc';
+      sctx.fillRect(x, 66, dir * 58, 14);
+      sctx.fillStyle = '#10b981';
+      sctx.fillRect(x, 88, dir * 44, 14);
+    };
+    drawWing(36, 1);
+    drawWing(988, -1);
+
+    sctx.fillStyle = '#f8fafc';
+    sctx.font = '900 44px sans-serif';
+    sctx.textAlign = 'center';
+    sctx.fillText('RESUME GROUND MOBILE INDIA', 512, 86);
+    sctx.fillStyle = '#38bdf8';
+    sctx.font = 'bold 26px monospace';
+    sctx.fillText('RGMI · HANGAR 01 · CLINICAL DATA OPS SQUADRON', 512, 142);
+    const signTex = this._track(new THREE.CanvasTexture(signCanvas));
+    signTex.colorSpace = THREE.SRGBColorSpace;
+    const signMat = this._track(new THREE.MeshBasicMaterial({ map: signTex }));
+    const signGeo = this._track(new THREE.PlaneGeometry(6.2, 1.15));
+    const signMesh = new THREE.Mesh(signGeo, signMat);
+    signMesh.position.set(0, 4.95, -6.2);
+    this.scene.add(signMesh);
 
     this.pedestal.add(tier1, tier2, ringMesh, contactShadow);
     this.scene.add(this.pedestal, this.holoRingGroup);
@@ -472,11 +577,13 @@ export class LobbyScene {
     mWing.position.set(0, 0.45, 0.5);
     const mTail = new THREE.Mesh(mTailGeo, trimMat);
     mTail.position.set(0, 1.5, -4.1);
-    const mGlowL = new THREE.Mesh(mEngineGlowGeo, cyanBarMat);
+    const mGlowMat = this._track(new THREE.MeshBasicMaterial({ color: 0x22e6ff }));
+    const mGlowL = new THREE.Mesh(mEngineGlowGeo, mGlowMat);
     mGlowL.position.set(-3.1, 0.2, 1.8);
-    const mGlowR = new THREE.Mesh(mEngineGlowGeo, cyanBarMat);
+    const mGlowR = new THREE.Mesh(mEngineGlowGeo, mGlowMat);
     mGlowR.position.set(3.1, 0.2, 1.8);
     muleGroup.add(mFuse, mWing, mTail, mGlowL, mGlowR);
+    this._muleGlows = [mGlowL, mGlowR];
 
     this.scene.add(doorL, doorR, backdrop, muleGroup);
 
@@ -548,6 +655,20 @@ export class LobbyScene {
       this.skiffGroup.add(pod, glow);
     }
     this.scene.add(this.skiffGroup);
+
+    // Showroom Cyber-Moto X9 Superbike parked on left-front hangar deck
+    this.lobbyBike = new Vehicle(this.scene);
+    for (let i = 1; i < this.lobbyBike.bikes.length; i++) {
+      this.lobbyBike.bikes[i].group.visible = false;
+    }
+    const showBike = this.lobbyBike.bikes[0];
+    if (showBike) {
+      showBike.pos.set(-2.95, 0, 0.45);
+      showBike.group.position.set(-2.95, 0, 0.45);
+      showBike.group.rotation.y = -0.82;
+      showBike.bodyTilt.rotation.z = 0.08;
+      showBike.beacon.visible = false;
+    }
 
     // === RIGHT BAY: Holographic Campus Island Tactical Table + Supply Crates ===
     const tableGroup = new THREE.Group();
@@ -822,12 +943,21 @@ export class LobbyScene {
       if (e.target !== dom || this.roamMode) return;
       this.turntableYaw = 0.28;
       this.turntableVel = 0;
+      this.setCameraPreset('full');
+      this.onCamPresetChange?.('full');
     };
     this._onKeyDown = (e) => {
       if (this.isInputBlocked()) return;
       this._keys.add(e.code);
       if (!e.repeat) {
-        if (e.code === 'KeyR') {
+        if (e.code === 'Escape' && this.cameraPreset !== 'full') {
+          this.setCameraPreset('full');
+          this.onCamPresetChange?.('full');
+        } else if (!this.roamMode && (e.code === 'ArrowLeft' || e.code === 'KeyA')) {
+          this.onCharacterStep?.(-1);
+        } else if (!this.roamMode && (e.code === 'ArrowRight' || e.code === 'KeyD')) {
+          this.onCharacterStep?.(1);
+        } else if (e.code === 'KeyR') {
           this.setRoamMode(!this.roamMode);
         } else if (e.code === 'KeyE' && this.roamMode && this._nearestHotspot) {
           this.triggerHotspot(this._nearestHotspot.id);
@@ -899,6 +1029,10 @@ export class LobbyScene {
       this._roamCtrl.speedRatio = 0;
       this.playerAnim.root.position.set(0, 0.19, 0);
       this.playerAnim.secondary.reset(this.playerAnim.root.position);
+      this.playerAnim.puppy?.reset(this.playerAnim.root.position, this.turntableYaw);
+      this.playerAnim.pikachu?.reset(this.playerAnim.root.position, this.turntableYaw);
+      this.playerAnim.charizard?.reset(this.playerAnim.root.position, this.turntableYaw);
+      this.playerAnim.greninja?.reset(this.playerAnim.root.position, this.turntableYaw);
       this.camera.fov = 36;
       this.camera.updateProjectionMatrix();
       this._nearestHotspot = null;
@@ -922,6 +1056,59 @@ export class LobbyScene {
     this.onHotspotTrigger?.(id);
   }
 
+  _arrangeSquadSlots(slideDir = 0, immediate = false) {
+    this.squadMates = [];
+    const others = CHARACTERS.filter((c) => c.id !== this.activeCharacterId);
+    const priority = ['aria', 'maya', 'sora', 'vikram', 'akki'];
+    others.sort((a, b) => priority.indexOf(a.id) - priority.indexOf(b.id));
+
+    const slots = [
+      { x: -1.85, z: -1.9, yaw: 0.32, puppyOff: -0.68 },
+      { x: 1.85, z: -1.9, yaw: -0.34, puppyOff: 0.68 },
+      { x: -2.35, z: -4.2, yaw: 0.38, puppyOff: -0.72 },
+      { x: 2.35, z: -4.2, yaw: -0.38, puppyOff: 0.72 },
+    ];
+
+    const snapOrSet = (anim, tx, ty, tz, tyaw, puppyOff) => {
+      this._charTargets.set(anim, { x: tx, y: ty, z: tz, yaw: tyaw, puppyOff });
+      if (immediate) {
+        anim.root.position.set(tx, ty, tz);
+        anim.root.rotation.y = tyaw;
+        anim.secondary.reset(anim.root.position);
+        anim.puppy?.reset(anim.root.position, tyaw);
+        anim.pikachu?.reset(anim.root.position, tyaw);
+        anim.charizard?.reset(anim.root.position, tyaw);
+        anim.greninja?.reset(anim.root.position, tyaw);
+      }
+    };
+
+    snapOrSet(this.playerAnim, 0, 0.19, 0, this.turntableYaw, 0.72);
+    if (!immediate && slideDir !== 0) {
+      this.turntableVel = slideDir * 0.042;
+      this.playerAnim.triggerEmote('ready');
+    }
+
+    others.slice(0, 4).forEach((cfg, idx) => {
+      const anim = this.charPool.get(cfg.id);
+      if (!anim) return;
+      const slot = slots[idx];
+      snapOrSet(anim, slot.x, 0.08, slot.z, slot.yaw, slot.puppyOff);
+      this.squadMates.push({ anim, yaw: slot.yaw, puppyOff: slot.puppyOff });
+    });
+  }
+
+  setCharacter(characterId, settings) {
+    if (this.activeCharacterId === characterId) return;
+    const prevIdx = CHARACTERS.findIndex((c) => c.id === this.activeCharacterId);
+    const nextIdx = CHARACTERS.findIndex((c) => c.id === characterId);
+    const slideDir = prevIdx >= 0 && nextIdx >= 0 ? (nextIdx > prevIdx ? 1 : -1) : 1;
+
+    this.activeCharacterId = characterId;
+    this.playerAnim = this.charPool.get(characterId) || this.playerAnim;
+    this.playerAnim.applyColors(settings);
+    this._arrangeSquadSlots(slideDir, false);
+  }
+
   setAspect(aspect) {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
@@ -933,6 +1120,9 @@ export class LobbyScene {
     this.cameraPreset = presetId;
     this._desiredCamPos.set(...p.pos);
     this._desiredCamTarget.set(...p.target);
+    if (presetId === 'companion') {
+      this.triggerCompanionSkill();
+    }
   }
 
   getFocusDistance() {
@@ -951,10 +1141,21 @@ export class LobbyScene {
     this.playerAnim.triggerEmote(id);
   }
 
+  triggerCompanionSkill() {
+    this.playerAnim.triggerCompanionSkill();
+  }
+
   _getFloorHeightAt(x, z) {
     const r = Math.hypot(x, z);
     if (r < 1.18) return 0.19;
     if (r < 1.52) return 0.1;
+    if (
+      Math.hypot(x + 1.85, z + 1.9) < 0.65 ||
+      Math.hypot(x - 1.85, z + 1.9) < 0.65 ||
+      Math.hypot(x + 2.35, z + 4.2) < 0.65 ||
+      Math.hypot(x - 2.35, z + 4.2) < 0.65
+    )
+      return 0.08;
     return 0.0;
   }
 
@@ -1038,7 +1239,11 @@ export class LobbyScene {
 
     this.playerAnim.root.position.copy(ctrl.pos);
     this.playerAnim.root.rotation.y = ctrl.yaw;
-    this.playerAnim.update(dt, elapsed, ctrl, { lobbyMode: false, lobbyRoam: true });
+    this.playerAnim.update(dt, elapsed, ctrl, {
+      lobbyMode: false,
+      lobbyRoam: true,
+      groundHeightFn: (x, z) => this._getFloorHeightAt(x, z),
+    });
 
     // Third-person Hangar Orbit Camera
     const cosP = Math.cos(this._roamCamPitch);
@@ -1079,6 +1284,13 @@ export class LobbyScene {
 
   update(dt, elapsed) {
     this.holoRingGroup.rotation.y = -elapsed * 0.28;
+    if (this.bayBackLight) {
+      this.bayBackLight.intensity = 18.5 + Math.sin(elapsed * 1.5) * 3.5;
+    }
+    if (this._muleGlows) {
+      const mg = 0.85 + Math.sin(elapsed * 5.2) * 0.25;
+      for (const g of this._muleGlows) g.scale.set(mg, 1, 1);
+    }
     if (this.showdownOrbGroup) {
       this.showdownOrbGroup.rotation.y = elapsed * 1.1;
       this.showdownOrbGroup.position.y = 1.52 + Math.sin(elapsed * 2.5) * 0.08;
@@ -1097,18 +1309,43 @@ export class LobbyScene {
 
     this.motes.rotation.y = elapsed * 0.04;
 
+    for (const mate of this.squadMates) {
+      const tgt = this._charTargets.get(mate.anim);
+      if (tgt) {
+        mate.anim.root.position.x = THREE.MathUtils.damp(mate.anim.root.position.x, tgt.x, 11, dt);
+        mate.anim.root.position.y = THREE.MathUtils.damp(mate.anim.root.position.y, tgt.y, 11, dt);
+        mate.anim.root.position.z = THREE.MathUtils.damp(mate.anim.root.position.z, tgt.z, 11, dt);
+        let diff = tgt.yaw - mate.anim.root.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        mate.anim.root.rotation.y += diff * (1 - Math.exp(-10 * dt));
+      }
+      mate.anim.update(dt, elapsed, null, {
+        lobbyMode: true,
+        groundHeightFn: (x, z) => this._getFloorHeightAt(x, z),
+        puppyLobbySideOffset: mate.puppyOff,
+      });
+    }
+
     if (this.roamMode) {
       this._updateRoam(dt, elapsed);
       return;
     }
 
     if (!this._dragging) {
-      this.turntableYaw += this.turntableVel;
-      this.turntableVel *= Math.exp(-6 * dt);
+      this.turntableYaw += this.turntableVel * dt * 60;
+      this.turntableVel *= Math.exp(-7 * dt);
     }
+    this.playerAnim.root.position.x = THREE.MathUtils.damp(this.playerAnim.root.position.x, 0, 12, dt);
+    this.playerAnim.root.position.y = THREE.MathUtils.damp(this.playerAnim.root.position.y, 0.19, 12, dt);
+    this.playerAnim.root.position.z = THREE.MathUtils.damp(this.playerAnim.root.position.z, 0, 12, dt);
     this.playerAnim.root.rotation.y = this.turntableYaw;
     this.pedestal.rotation.y = this.turntableYaw;
-    this.playerAnim.update(dt, elapsed, null, { lobbyMode: true });
+    this.playerAnim.update(dt, elapsed, null, {
+      lobbyMode: true,
+      groundHeightFn: (x, z) => this._getFloorHeightAt(x, z),
+      puppyLobbySideOffset: 0.72,
+    });
 
     const pScale = this.cameraPreset === 'full' ? 1.0 : 0.35;
     const goalX = this._desiredCamPos.x + this.parallaxX * pScale;
@@ -1135,7 +1372,9 @@ export class LobbyScene {
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('blur', this._onBlur);
     this.reflector?.dispose?.();
-    this.playerAnim.dispose();
+    this.lobbyBike?.dispose?.();
+    for (const anim of this.charPool.values()) anim.dispose();
+    this.charPool.clear();
     for (const d of this.disposables) d.dispose();
   }
 }

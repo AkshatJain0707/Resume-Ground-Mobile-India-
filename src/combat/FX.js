@@ -27,10 +27,11 @@ export class FX {
     this._zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
     this._tmpColor = new THREE.Color();
 
-    // 1. Muzzle flash (2 crossed additive sprites + 1 pooled light)
+    // 1. Muzzle flash (3 crossed additive sprites + always-active PointLight modulated by intensity to prevent shader stalls)
     this.muzzleGroup = new THREE.Group();
+    this._muzzleSprites = new THREE.Group();
     this._flashTex = this._createFlashTexture();
-    this._flashGeo = new THREE.PlaneGeometry(0.46, 0.46);
+    this._flashGeo = new THREE.PlaneGeometry(0.62, 0.62);
     this._flashMat = new THREE.MeshBasicMaterial({
       map: this._flashTex,
       color: 0xfff3b0,
@@ -45,20 +46,19 @@ export class FX {
     flashB.rotation.z = Math.PI * 0.25;
     const flashSide = new THREE.Mesh(this._flashGeo, this._flashMat);
     flashSide.rotation.y = Math.PI * 0.5;
-    flashSide.position.z = 0.14;
-    this.muzzleGroup.add(flashA, flashB, flashSide);
-    this.muzzleLight = new THREE.PointLight(0x22e6ff, 6.0, 9.5, 2);
-    this.muzzleGroup.add(this.muzzleLight);
-    this.muzzleGroup.visible = false;
+    flashSide.position.z = 0.16;
+    this._muzzleSprites.add(flashA, flashB, flashSide);
+    this._muzzleSprites.visible = false;
+    this.muzzleLight = new THREE.PointLight(0x22e6ff, 0, 11.0, 2);
+    this.muzzleGroup.add(this._muzzleSprites, this.muzzleLight);
     this.muzzleTimer = 0;
     this.scene.add(this.muzzleGroup);
 
-    // 2. Pooled impact lights (max 2)
+    // 2. Pooled impact lights (always visible=true with intensity=0 when idle -> zero WebGL shader recompilation!)
     this._impactLights = [];
     this._impactLightCursor = 0;
     for (let i = 0; i < MAX_IMPACT_LIGHTS; i++) {
-      const light = new THREE.PointLight(0x22e6ff, 0, 6.5, 2);
-      light.visible = false;
+      const light = new THREE.PointLight(0x22e6ff, 0, 7.5, 2);
       this.scene.add(light);
       this._impactLights.push({ light, timer: 0 });
     }
@@ -211,13 +211,30 @@ export class FX {
   }
 
   spawnMuzzleFlash(pos, dir, colorHex = 0x22e6ff) {
+    this.muzzleGroup.visible = true;
     this.muzzleGroup.position.copy(pos);
     this.muzzleGroup.lookAt(pos.x + dir.x, pos.y + dir.y, pos.z + dir.z);
-    this.muzzleGroup.rotation.z = Math.random() * Math.PI * 2;
+    this._muzzleSprites.rotation.z = Math.random() * Math.PI * 2;
+    this._muzzleSprites.scale.setScalar(1.0 + Math.random() * 0.42);
     this._flashMat.color.setHex(colorHex);
     this.muzzleLight.color.setHex(colorHex);
-    this.muzzleGroup.visible = true;
-    this.muzzleTimer = 0.032; // ~1-2 frames
+    this.muzzleLight.intensity = 9.0;
+    this._muzzleSprites.visible = true;
+    this.muzzleTimer = 0.045;
+    if (Math.random() < 0.55) {
+      const s = this._smokes[this._smokeCursor];
+      this._smokeCursor = (this._smokeCursor + 1) % MAX_SMOKE;
+      s.active = true;
+      s.x = pos.x + dir.x * 0.25;
+      s.y = pos.y + dir.y * 0.25;
+      s.z = pos.z + dir.z * 0.25;
+      s.vx = dir.x * 1.4 + (Math.random() - 0.5) * 0.35;
+      s.vy = dir.y * 1.4 + 0.55;
+      s.vz = dir.z * 1.4 + (Math.random() - 0.5) * 0.35;
+      s.age = 0;
+      s.life = 0.55;
+      s.scale = 0.24 + Math.random() * 0.14;
+    }
   }
 
   spawnImpactLight(pos, colorHex = 0x22e6ff) {
@@ -225,9 +242,8 @@ export class FX {
     this._impactLightCursor = (this._impactLightCursor + 1) % MAX_IMPACT_LIGHTS;
     slot.light.position.copy(pos);
     slot.light.color.setHex(colorHex);
-    slot.light.intensity = 4.5;
-    slot.light.visible = true;
-    slot.timer = 0.05;
+    slot.light.intensity = 5.5;
+    slot.timer = 0.055;
   }
 
   spawnShell(pos, rightDir) {
@@ -247,7 +263,7 @@ export class FX {
     sh.life = 1.5;
   }
 
-  spawnSparks(pos, colorHex = 0x22e6ff, count = 10) {
+  spawnSparks(pos, colorHex = 0x22e6ff, count = 10, normalDir = null) {
     const n = Math.min(count, 24);
     for (let i = 0; i < n; i++) {
       const p = this._sparks[this._sparkCursor];
@@ -255,18 +271,26 @@ export class FX {
       this._sparkCursor = (this._sparkCursor + 1) % MAX_SPARKS;
 
       const a = Math.random() * Math.PI * 2;
-      const spd = 2.8 + Math.random() * 6.5;
+      const spd = 2.8 + Math.random() * 7.2;
       p.active = true;
       p.x = pos.x;
       p.y = pos.y;
       p.z = pos.z;
-      p.vx = Math.cos(a) * spd;
-      p.vy = 1.8 + Math.random() * 5.0;
-      p.vz = Math.sin(a) * spd;
+      if (normalDir) {
+        const spread = 0.85;
+        p.vx = (normalDir.x + (Math.random() - 0.5) * spread * 2) * spd;
+        p.vy = Math.max(0.8, (normalDir.y + Math.random() * spread) * spd * 0.85);
+        p.vz = (normalDir.z + (Math.random() - 0.5) * spread * 2) * spd;
+      } else {
+        p.vx = Math.cos(a) * spd;
+        p.vy = 1.8 + Math.random() * 5.2;
+        p.vz = Math.sin(a) * spd;
+      }
       p.age = 0;
-      p.life = 0.36 + Math.random() * 0.28;
+      p.life = 0.34 + Math.random() * 0.3;
 
-      this._tmpColor.setHex(i % 3 === 0 ? 0xffd24a : colorHex);
+      const cHex = i % 4 === 0 ? 0xffffff : i % 3 === 0 ? 0xffd24a : colorHex;
+      this._tmpColor.setHex(cHex);
       this._sparkMesh.setColorAt(idx, this._tmpColor);
     }
     if (this._sparkMesh.instanceColor) this._sparkMesh.instanceColor.needsUpdate = true;
@@ -347,7 +371,10 @@ export class FX {
   update(dt) {
     if (this.muzzleTimer > 0) {
       this.muzzleTimer -= dt;
-      if (this.muzzleTimer <= 0) this.muzzleGroup.visible = false;
+      if (this.muzzleTimer <= 0) {
+        this._muzzleSprites.visible = false;
+        this.muzzleLight.intensity = 0;
+      }
     }
 
     for (let i = 0; i < MAX_IMPACT_LIGHTS; i++) {
@@ -355,7 +382,6 @@ export class FX {
       if (slot.timer > 0) {
         slot.timer -= dt;
         if (slot.timer <= 0) {
-          slot.light.visible = false;
           slot.light.intensity = 0;
         }
       }
@@ -516,17 +542,17 @@ export class FX {
     for (let i = 0; i < MAX_SHELLS; i++) if (this._shells[i].active) shells++;
     let fragments = 0;
     for (let i = 0; i < MAX_FRAGMENTS; i++) if (this._fragments[i].active) fragments++;
-    let lights = this.muzzleGroup.visible ? 1 : 0;
-    for (let i = 0; i < MAX_IMPACT_LIGHTS; i++) if (this._impactLights[i].light.visible) lights++;
+    let lights = this.muzzleLight.intensity > 0.05 ? 1 : 0;
+    for (let i = 0; i < MAX_IMPACT_LIGHTS; i++) if (this._impactLights[i].light.intensity > 0.05) lights++;
     return { particles, shells, fragments, lights };
   }
 
   reset() {
-    this.muzzleGroup.visible = false;
+    this._muzzleSprites.visible = false;
+    this.muzzleLight.intensity = 0;
     this.muzzleTimer = 0;
     for (const il of this._impactLights) {
       il.timer = 0;
-      il.light.visible = false;
       il.light.intensity = 0;
     }
     for (let i = 0; i < MAX_SPARKS; i++) {

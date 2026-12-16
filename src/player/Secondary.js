@@ -68,31 +68,31 @@ export class Secondary {
     while (this._accum >= h) {
       this._accum -= h;
 
-      const windFlutter = Math.sin(elapsed * (isFreefall ? 22 : 7.5)) * (isFreefall ? 0.42 : 0.045 * speedRatio);
+      const windFlutter = Math.sin(elapsed * (isFreefall ? 26 : 10.6)) * (isFreefall ? 0.56 : 0.115 * speedRatio);
       const coatPitchTarget = THREE.MathUtils.clamp(
-        localFwdVel * 0.065 + (isFreefall ? 0.72 : 0.06) + windFlutter,
-        -0.3,
-        1.05
+        localFwdVel * 0.105 + (isFreefall ? 0.85 : 0.1) + windFlutter - vertVel * 0.036,
+        -0.42,
+        1.28
       );
-      const coatRollTarget = THREE.MathUtils.clamp(-localSideVel * 0.055 + turnRate * 0.08, -0.5, 0.5);
+      const coatRollTarget = THREE.MathUtils.clamp(-localSideVel * 0.105 + turnRate * 0.165, -0.78, 0.78);
 
-      this._stepSpring(this.coatL, coatPitchTarget + Math.sin(elapsed * 5.2) * 0.03 * speedRatio, 64, 7.5, h);
-      this._stepSpring(this.coatR, coatPitchTarget - Math.sin(elapsed * 5.2) * 0.03 * speedRatio, 64, 7.5, h);
+      this._stepSpring(this.coatL, coatPitchTarget + Math.sin(elapsed * 6.5) * 0.065 * speedRatio, 84, 6.4, h);
+      this._stepSpring(this.coatR, coatPitchTarget - Math.sin(elapsed * 6.5) * 0.065 * speedRatio, 84, 6.4, h);
 
-      this.coatL.rollVel += ((coatRollTarget - 0.06 - this.coatL.roll) * 55 - this.coatL.rollVel * 7) * h;
+      this.coatL.rollVel += ((coatRollTarget - 0.06 - this.coatL.roll) * 64 - this.coatL.rollVel * 6.4) * h;
       this.coatL.roll += this.coatL.rollVel * h;
-      this.coatR.rollVel += ((coatRollTarget + 0.06 - this.coatR.roll) * 55 - this.coatR.rollVel * 7) * h;
+      this.coatR.rollVel += ((coatRollTarget + 0.06 - this.coatR.roll) * 64 - this.coatR.rollVel * 6.4) * h;
       this.coatR.roll += this.coatR.rollVel * h;
 
-      const antPitchTarget = THREE.MathUtils.clamp(-localFwdVel * 0.055 + vertVel * 0.03, -0.55, 0.55);
-      const antRollTarget = THREE.MathUtils.clamp(localSideVel * 0.06 - turnRate * 0.09, -0.55, 0.55);
-      this.antenna.pitchVel += ((antPitchTarget - this.antenna.pitch) * 110 - this.antenna.pitchVel * 8) * h;
+      const antPitchTarget = THREE.MathUtils.clamp(-localFwdVel * 0.08 + vertVel * 0.055, -0.68, 0.68);
+      const antRollTarget = THREE.MathUtils.clamp(localSideVel * 0.09 - turnRate * 0.15, -0.68, 0.68);
+      this.antenna.pitchVel += ((antPitchTarget - this.antenna.pitch) * 125 - this.antenna.pitchVel * 7.0) * h;
       this.antenna.pitch += this.antenna.pitchVel * h;
-      this.antenna.rollVel += ((antRollTarget - this.antenna.roll) * 110 - this.antenna.rollVel * 8) * h;
+      this.antenna.rollVel += ((antRollTarget - this.antenna.roll) * 125 - this.antenna.rollVel * 7.0) * h;
       this.antenna.roll += this.antenna.rollVel * h;
 
-      this._stepSpring(this.tablet, THREE.MathUtils.clamp(vertVel * 0.015, -0.18, 0.18), 95, 9, h);
-      this._stepSpring(this.hair, THREE.MathUtils.clamp(-localFwdVel * 0.03, -0.25, 0.25), 85, 8.5, h);
+      this._stepSpring(this.tablet, THREE.MathUtils.clamp(vertVel * 0.028, -0.26, 0.26), 102, 7.8, h);
+      this._stepSpring(this.hair, THREE.MathUtils.clamp(-localFwdVel * 0.072 + vertVel * 0.045, -0.55, 0.55), 96, 7.2, h);
     }
 
     // Critically damped QUERY-BOT world follower

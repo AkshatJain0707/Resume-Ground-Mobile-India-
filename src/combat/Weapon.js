@@ -94,7 +94,7 @@ export class Weapon {
     if (this.fireTimer > 0) this.fireTimer = Math.max(0, this.fireTimer - dt);
     if (this.swapTimer > 0) this.swapTimer = Math.max(0, this.swapTimer - dt);
     if (this.meleeTimer > 0) this.meleeTimer = Math.max(0, this.meleeTimer - dt);
-    if (this.bloomSpread > 0) this.bloomSpread = Math.max(0, this.bloomSpread - dt * 3.8);
+    if (this.bloomSpread > 0) this.bloomSpread = Math.max(0, this.bloomSpread - dt * 5.5);
 
     if (this.reloadTimer > 0) {
       this.reloadTimer -= dt;
@@ -128,11 +128,12 @@ export class Weapon {
         this.startReload(inventory);
         return;
       }
-      this._fireShot(slot, inputData.ads, inventory, anim, destructibles, bots, waitingArea, showdownBoss);
+      this._fireShot(slot, inputData, inventory, anim, destructibles, bots, waitingArea, showdownBoss);
     }
   }
 
-  _fireShot(slot, isAds, inventory, anim, destructibles, bots, waitingArea = null, showdownBoss = null) {
+  _fireShot(slot, inputData, inventory, anim, destructibles, bots, waitingArea = null, showdownBoss = null) {
+    const isAds = !!(inputData && inputData.ads);
     const cfg = slot.cfg;
     slot.mag--;
     this.fireTimer = 1 / cfg.fireRate;
@@ -141,7 +142,7 @@ export class Weapon {
 
     const effectiveDeg = isAds ? cfg.adsSpreadDeg + this.bloomSpread * 0.25 : this.spreadDeg;
     const spreadRad = (effectiveDeg * Math.PI) / 180;
-    this.cameraRig.getAimRay(this._aimOrigin, this._aimDir);
+    this.cameraRig.getCursorAimRay(inputData?.cursorNdcX || 0, inputData?.cursorNdcY || 0, this._aimOrigin, this._aimDir);
     this._right.crossVectors(this._aimDir, this._up).normalize();
     this._camUp.crossVectors(this._right, this._aimDir).normalize();
 
@@ -156,7 +157,8 @@ export class Weapon {
     const vertRecoil = this.burstShots <= cfg.recoilVertShots ? cfg.recoilVertDeg : cfg.recoilVertDeg * 0.45;
     const horizRecoil = this.burstShots > cfg.recoilVertShots ? (Math.random() - 0.5) * 2 * cfg.recoilHorizDeg : 0;
     this.cameraRig.addRecoil(vertRecoil, horizRecoil);
-    this.cameraRig.addShake(0.045);
+    this.cameraRig.addShake(0.058);
+    this.cameraRig.addFovKick?.(cfg.mode === 'auto' ? 0.65 : 1.45);
     this.bloomSpread = Math.min(2.6, this.bloomSpread + 0.35);
 
     anim.getMuzzleWorldPos(this._muzzlePos);
@@ -176,7 +178,8 @@ export class Weapon {
     const maxDist = wallHit ? wallHit.toi : 180;
 
     this._targets.length = 0;
-    if (waitingArea && waitingArea.active) {
+    const inWaiting = !!(waitingArea && waitingArea.active);
+    if (inWaiting) {
       for (let i = 0; i < waitingArea.dummies.length; i++) {
         if (waitingArea.dummies[i].mesh.visible) {
           this._targets.push(waitingArea.dummies[i].mesh);
@@ -185,7 +188,13 @@ export class Weapon {
     } else {
       destructibles.collectTargets(this._targets);
       for (let i = 0; i < bots.length; i++) {
-        if (bots[i].alive) this._targets.push(bots[i].hitGroup);
+        const bot = bots[i];
+        if (!bot.alive) continue;
+        if (bot.hitProxies && bot.hitProxies.length) {
+          for (let j = 0; j < bot.hitProxies.length; j++) this._targets.push(bot.hitProxies[j]);
+        } else {
+          this._targets.push(bot.hitGroup);
+        }
       }
       if (showdownBoss && showdownBoss.alive) {
         this._targets.push(showdownBoss.hitGroup);
@@ -194,9 +203,10 @@ export class Weapon {
 
     this.raycaster.set(this._aimOrigin, this._shotDir);
     this.raycaster.far = maxDist + 0.35;
-    const hits = this.raycaster.intersectObjects(this._targets, true);
+    const hits = this.raycaster.intersectObjects(this._targets, inWaiting || !!(showdownBoss && showdownBoss.alive));
 
     this._endPoint.copy(this._aimOrigin).addScaledVector(this._shotDir, maxDist);
+    let tracerColor = cfg.tracerColor;
 
     if (hits.length > 0) {
       const hit = hits[0];
@@ -208,7 +218,8 @@ export class Weapon {
         if (d && d.mesh.visible) {
           const dmg = Damage.computeWeaponDamage(cfg, hit.distance, true);
           d.hp = Math.max(0, d.hp - dmg);
-          this.fx.spawnSparks(hit.point, 0xff3df0, 12);
+          this.fx.spawnSparks(hit.point, 0xff3df0, 14);
+          this.cameraRig.addHitConfirmPulse?.(true);
           this.events.emit('ui:hitmarker', { weak: true });
           this.events.emit('ui:damageNumber', { worldPos: hit.point.clone(), amount: dmg, weak: true });
           if (d.hp <= 0) {
@@ -222,17 +233,25 @@ export class Weapon {
       } else if (ud && ud.boss) {
         this.events.emit('combat:shotHit');
         const isWeak = !!ud.isWeakPoint;
+        if (isWeak) tracerColor = 0xffd24a;
         const dmg = Damage.computeWeaponDamage(cfg, hit.distance, isWeak);
         ud.boss.takeDamage(dmg, isWeak);
-        this.fx.spawnSparks(hit.point, isWeak ? 0xffd24a : 0x22e6ff, isWeak ? 16 : 10);
+        this._hitNormal.copy(this._shotDir).negate();
+        this.fx.spawnSparks(hit.point, isWeak ? 0xffd24a : 0x22e6ff, isWeak ? 18 : 11, this._hitNormal);
+        if (isWeak) this.fx.spawnShockwave(hit.point, 0xffd24a, 2.5);
+        this.cameraRig.addHitConfirmPulse?.(isWeak);
         this.events.emit('ui:hitmarker', { weak: isWeak });
         this.events.emit('ui:damageNumber', { worldPos: hit.point.clone(), amount: dmg, weak: isWeak });
       } else if (ud && ud.bot) {
         this.events.emit('combat:shotHit');
         const isWeak = !!ud.isWeakPoint;
+        if (isWeak) tracerColor = 0xffd24a;
         const dmg = Damage.computeWeaponDamage(cfg, hit.distance, isWeak);
         ud.bot.takeDamage(dmg, isWeak);
-        this.fx.spawnSparks(hit.point, isWeak ? 0xffd24a : 0xff3355, isWeak ? 14 : 9);
+        this._hitNormal.copy(this._shotDir).negate();
+        this.fx.spawnSparks(hit.point, isWeak ? 0xffd24a : 0xff3355, isWeak ? 16 : 10, this._hitNormal);
+        if (isWeak) this.fx.spawnShockwave(hit.point, 0xffd24a, 2.2);
+        this.cameraRig.addHitConfirmPulse?.(isWeak);
         this.events.emit('ui:hitmarker', { weak: isWeak });
         this.events.emit('ui:damageNumber', { worldPos: hit.point.clone(), amount: dmg, weak: isWeak });
         this.events.emit('ui:targetHit', {
@@ -244,11 +263,14 @@ export class Weapon {
       } else if (ud && ud.stationId) {
         this.events.emit('combat:shotHit');
         const isWeak = !!ud.isWeakPoint;
+        if (isWeak) tracerColor = 0xffd24a;
         const dmg = Damage.computeWeaponDamage(cfg, hit.distance, isWeak);
         const entry = destructibles.applyDamage(ud.stationId, dmg, hit.point, isWeak);
-        this.fx.spawnSparks(hit.point, isWeak ? 0xffd24a : 0x22e6ff, isWeak ? 14 : 9);
+        this._hitNormal.copy(this._shotDir).negate();
+        this.fx.spawnSparks(hit.point, isWeak ? 0xffd24a : 0x22e6ff, isWeak ? 16 : 10, this._hitNormal);
+        if (isWeak) this.fx.spawnShockwave(hit.point, 0xffd24a, 2.4);
+        this.cameraRig.addHitConfirmPulse?.(isWeak);
         if (entry && !entry.destroyed) {
-          this._hitNormal.copy(this._shotDir).negate();
           const surf = entry.cfg.surface || (entry.cfg.id === 'BOOKSHELF' ? 'wood' : entry.cfg.id === 'MONITOR_WALL' ? 'glass' : 'metal');
           this.decals.spawn(hit.point, this._hitNormal, surf, entry.lm.group, entry.id);
         }
@@ -265,14 +287,12 @@ export class Weapon {
       }
     } else if (wallHit) {
       this._hitNormal.copy(this._shotDir).negate();
-      this.fx.spawnSparks(this._endPoint, 0x22e6ff, 5);
+      this.fx.spawnSparks(this._endPoint, 0x22e6ff, 8, this._hitNormal);
       this.decals.spawn(this._endPoint, this._hitNormal, 'concrete', null, null);
     }
 
-    // Spawn 300 m/s tracer (every shot on semi, every 2nd on auto)
-    if (cfg.mode !== 'auto' || this.shotCounter % 2 === 1) {
-      this.tracers.spawn(this._muzzlePos, this._endPoint, cfg.tracerColor);
-    }
+    // Spawn luminous 400 m/s energy tracer on every shot for dynamic gunfire feedback
+    this.tracers.spawn(this._muzzlePos, this._endPoint, tracerColor);
 
     if (slot.mag === 0 && slot.reserve > 0) {
       this.startReload(inventory);

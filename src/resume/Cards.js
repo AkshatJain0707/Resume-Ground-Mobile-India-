@@ -50,9 +50,9 @@ export function renderSectionBody(sec, activeTab = 0) {
   if (sec.isContact) {
     html += `
       <div class="cdc-contact-actions">
-        <button type="button" class="cdc-btn" disabled title="Placeholder — link not configured">Download Resume [RESUME_URL]</button>
-        <button type="button" class="cdc-btn" disabled title="Placeholder — link not configured">LinkedIn [LINKEDIN_URL]</button>
-        <a class="cdc-btn cdc-btn-gold" href="mailto:${content.owner.email}" style="text-decoration:none;">Email</a>
+        <button type="button" class="cdc-btn cdc-btn-gold" data-print-resume>Print / Save PDF Resume</button>
+        <button type="button" class="cdc-btn" data-copy-email>Copy Email (${content.owner.email})</button>
+        <a class="cdc-btn cdc-btn-mag" href="mailto:${content.owner.email}" style="text-decoration:none;">Send Email</a>
       </div>
     `;
   }
@@ -83,6 +83,7 @@ export class Cards {
     this.onClose = onClose;
     this.currentStationId = null;
     this.currentTab = 0;
+    this._openedAt = 0;
 
     this.backdrop = document.createElement('div');
     this.backdrop.className = 'cdc-modal-backdrop';
@@ -103,7 +104,8 @@ export class Cards {
         <div class="cdc-card-body"></div>
         <div class="cdc-card-footer">
           <span class="cdc-card-foot-note"></span>
-          <div style="display:flex;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="cdc-btn cdc-btn-gold" data-challenge>Resume Challenge [+XP]</button>
             <button type="button" class="cdc-btn cdc-btn-gold" data-results style="display:none">Match Results</button>
             <button type="button" class="cdc-btn" data-classic>Classic Resume</button>
           </div>
@@ -124,15 +126,22 @@ export class Cards {
 
     this.backdrop.querySelector('[data-close]').addEventListener('click', () => this.close());
     this.resultsBtn.addEventListener('click', () => {
+      if (performance.now() - this._openedAt < 400) return;
       this.close();
       this.events.emit('ui:openResults');
     });
     this.backdrop.querySelector('[data-classic]').addEventListener('click', () => {
+      if (performance.now() - this._openedAt < 400) return;
       this.close();
       this.events.emit('ui:openClassic');
     });
+    this.backdrop.querySelector('[data-challenge]').addEventListener('click', () => {
+      if (performance.now() - this._openedAt < 400) return;
+      this.close();
+      this.events.emit('ui:openChallenge');
+    });
     this.backdrop.addEventListener('click', (e) => {
-      if (e.target === this.backdrop) this.close();
+      if (e.target === this.backdrop && performance.now() - this._openedAt >= 400) this.close();
     });
   }
 
@@ -159,6 +168,15 @@ export class Cards {
         this._renderBody(sec);
       });
     });
+    this.bodyEl.querySelector('[data-print-resume]')?.addEventListener('click', () => {
+      if (performance.now() - this._openedAt < 450) return;
+      window.print();
+    });
+    this.bodyEl.querySelector('[data-copy-email]')?.addEventListener('click', () => {
+      if (performance.now() - this._openedAt < 400) return;
+      navigator.clipboard?.writeText(content.owner.email).catch(() => {});
+      this.events.emit('ui:toast', { text: `Copied ${content.owner.email}`, type: 'gold' });
+    });
   }
 
   open(stationId, isFinale = false) {
@@ -166,6 +184,7 @@ export class Cards {
     if (!sec) return;
     this.currentStationId = stationId;
     this.currentTab = 0;
+    this._openedAt = performance.now();
     this.state.activeModal = 'card';
     this.cardEl.classList.toggle('is-finale', isFinale);
     this.kickerEl.textContent = sec.kicker;

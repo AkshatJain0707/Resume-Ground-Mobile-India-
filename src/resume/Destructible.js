@@ -20,10 +20,14 @@ export class Destructible {
     this.disposables = [];
 
     this._holoGeo = new THREE.BoxGeometry(1.05, 0.68, 0.05);
-    this._holoMat = new THREE.MeshBasicMaterial({
+    this._holoMat = new THREE.MeshStandardMaterial({
       color: 0x22e6ff,
+      emissive: 0x22e6ff,
+      emissiveIntensity: 1.85,
+      roughness: 0.14,
+      metalness: 0.82,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
     });
     this._hitProxyMat = new THREE.MeshBasicMaterial({
       transparent: true,
@@ -67,6 +71,7 @@ export class Destructible {
         const proxy = new THREE.Mesh(proxyGeo, this._hitProxyMat);
         proxy.position.set(0, hy, 0);
         lm.group.add(proxy);
+        lm.hitProxy = proxy;
         this.disposables.push(proxyGeo);
       }
 
@@ -167,7 +172,9 @@ export class Destructible {
   collectTargets(out) {
     for (const entry of this.entries.values()) {
       if (!entry.destroyed && entry.cfg.destroyable) {
-        out.push(entry.lm.group);
+        if (entry.lm.weakPointMesh) out.push(entry.lm.weakPointMesh);
+        if (entry.lm.hitProxy) out.push(entry.lm.hitProxy);
+        else if (!entry.lm.weakPointMesh) out.push(entry.lm.group);
       }
     }
   }
@@ -253,9 +260,11 @@ export class Destructible {
     this.state.databaseLocked = true;
     this.state.phase = MATCH_PHASES.FINALE;
     const vaultCenter = new THREE.Vector3(best.cfg.pos[0], 1.6, best.cfg.pos[1] - 0.8);
-    this.fx.spawnSparks(vaultCenter, 0xffd24a, 50);
-    this.fx.spawnShockwave(vaultCenter, 0xffd24a, 12);
-    this.events.emit('fx:cameraShake', 0.28);
+    this.fx.spawnSparks(vaultCenter, 0xffd24a, 65);
+    this.fx.spawnShockwave(vaultCenter, 0xffd24a, 16);
+    this.fx.spawnShockwave(vaultCenter, 0x22e6ff, 9.5);
+    this.fx.spawnSmoke(vaultCenter, 6);
+    this.events.emit('fx:cameraShake', 0.34);
     best.lm.ringMat.color.setHex(0x37ff8b);
     best.lm.ringMat.emissive.setHex(0x37ff8b);
     this.events.emit('sfx:finale');
@@ -402,11 +411,12 @@ export class Destructible {
       this.events.emit('sfx:unlock');
     }
 
-    const openCard = () => {
-      this.events.emit('resume:openCard', { stationId: entry.id, isFinale: false });
-    };
-    if (this.timers) this.timers.after(cardDelayMs / 1000, openCard);
-    else setTimeout(openCard, cardDelayMs);
+    // Never auto-open full-screen resume modals while the player is rapidly clicking/shooting;
+    // highlight the unlocked section and let [E] open it deliberately!
+    this.events.emit('ui:toast', {
+      text: `✓ ${entry.cfg.section} Unlocked! Walk to Ring & Press [E] to Read`,
+      type: 'green',
+    });
   }
 
   getNearestPrompt(playerPos) {
@@ -467,7 +477,7 @@ export class Destructible {
     }
 
     if (this.vaultBeacon.visible) {
-      this.vaultBeacon.rotation.y += dt * 0.8;
+      this.vaultBeacon.rotation.y += dt * (this.state.databaseLocked ? 3.2 : 0.8);
     }
 
     for (const h of this.holoCards) {

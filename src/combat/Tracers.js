@@ -8,13 +8,23 @@ export class Tracers {
   constructor(scene, maxCount = 64) {
     this.scene = scene;
     this.maxCount = maxCount;
-    this.speed = 300;
+    this.speed = 480;
     this.cursor = 0;
 
-    // Crossed gradient quad geometry aligned along +Z (origin at tail, +1 at head)
-    const geo = new THREE.PlaneGeometry(0.085, 1);
-    geo.rotateX(Math.PI / 2);
-    geo.translate(0, 0, 0.5);
+    // Crossed 2-plane volumetric energy bolt along +Z (visible at full thickness from every angle!)
+    const hw = 0.105;
+    const pos = new Float32Array([
+      -hw, 0, 0,   hw, 0, 0,   hw, 0, 1,   -hw, 0, 1,
+       0, -hw, 0,  0, hw, 0,   0, hw, 1,   0, -hw, 1,
+    ]);
+    const uvs = new Float32Array([
+      0, 0,  1, 0,  1, 1,  0, 1,
+      0, 0,  1, 0,  1, 1,  0, 1,
+    ]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
 
     const tex = this._createTracerTexture();
     const mat = new THREE.MeshBasicMaterial({
@@ -101,8 +111,8 @@ export class Tracers {
     s.end.copy(end);
     s.dir.subVectors(end, start).divideScalar(totalDist);
     s.totalDist = totalDist;
-    s.headDist = 0.6;
-    s.streakLen = Math.min(7.0, Math.max(2.2, totalDist * 0.28));
+    s.headDist = 0.9;
+    s.streakLen = Math.min(12.5, Math.max(3.8, totalDist * 0.4));
 
     this._tmpColor.setHex(colorHex);
     this.mesh.setColorAt(idx, this._tmpColor);

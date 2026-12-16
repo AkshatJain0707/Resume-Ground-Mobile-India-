@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="rgmiBg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b1326" />
+      <stop offset="100%" stop-color="#050814" />
+    </linearGradient>
+    <linearGradient id="rgmiGold" x1="20" y1="16" x2="108" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff9933" />
+      <stop offset="50%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#22e6ff" />
+    </linearGradient>
+  </defs>
+  <!-- Tactical Octagonal Crest Shield -->
+  <polygon points="64,6 106,20 120,58 104,102 64,122 24,102 8,58 22,20" fill="url(#rgmiBg)" stroke="url(#rgmiGold)" stroke-width="5" stroke-linejoin="round" />
+  <polygon points="64,14 98,26 110,58 96,96 64,113 32,96 18,58 30,26" fill="none" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1.5" />
+  <!-- Tricolor Tactical Top Wings -->
+  <path d="M26 36 H54 L48 43 H22 Z" fill="#ff9933" />
+  <path d="M102 36 H74 L80 43 H106 Z" fill="#ff9933" />
+  <path d="M22 47 H46 L42 53 H19 Z" fill="#f8fafc" fill-opacity="0.9" />
+  <path d="M106 47 H82 L86 53 H109 Z" fill="#f8fafc" fill-opacity="0.9" />
+  <path d="M21 57 H40 L37 62 H19 Z" fill="#10b981" />
+  <path d="M107 57 H88 L91 62 H109 Z" fill="#10b981" />
+  <!-- Center Target Reticle -->
+  <circle cx="64" cy="46" r="11" stroke="#22e6ff" stroke-width="2.5" />
+  <circle cx="64" cy="46" r="3.5" fill="#fbbf24" />
+  <path d="M64 29 V35 M64 57 V63 M47 46 H53 M75 46 H81" stroke="#22e6ff" stroke-width="2.5" stroke-linecap="round" />
+  <!-- Bold RGMI Monogram -->
+  <text x="64" y="88" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-size="25" letter-spacing="2" fill="#f8fafc">RGMI</text>
+  <rect x="34" y="95" width="60" height="3.5" rx="1.5" fill="url(#rgmiGold)" />
+</svg>

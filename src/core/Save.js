@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'cdc_settings_v2';
+const STORAGE_KEY = 'cdc_settings_v3';
 
 export const DEFAULT_SETTINGS = {
   quality: 'auto', // 'auto' | 'ultra' | 'high' | 'medium' | 'low'
@@ -10,10 +10,11 @@ export const DEFAULT_SETTINGS = {
   gyroEnabled: false,
   invertY: false,
   skyPreset: 'golden_dusk',
-  coatColor: '#f1f5f9',
-  visorColor: '#22e6ff',
-  antennaColor: '#ff3df0',
-  bootColor: '#ff3df0',
+  characterId: 'akki', // 'akki' | 'aria' | 'vikram' | 'sora'
+  coatColor: null,
+  visorColor: null,
+  antennaColor: null,
+  bootColor: null,
 };
 
 export const Save = {

@@ -59,10 +59,20 @@ export class Sfx {
   shot(weaponId) {
     if (weaponId === 'pistol') {
       this._tone(480, 110, 0.09, 'triangle', 0.24);
+      this._tone(130, 52, 0.08, 'sine', 0.16);
       this._noise(0.06, 2200, 1.0, 0.16, 'highpass');
     } else {
-      this._tone(240, 68, 0.08, 'sawtooth', 0.22);
-      this._noise(0.075, 1600, 0.9, 0.2, 'bandpass');
+      this._tone(240, 68, 0.085, 'sawtooth', 0.22);
+      this._tone(115, 42, 0.095, 'sine', 0.2);
+      this._noise(0.075, 1600, 0.9, 0.22, 'bandpass');
+    }
+  }
+
+  hitConfirm(weak = false) {
+    if (weak) {
+      this._tone(1380, 1980, 0.075, 'triangle', 0.16);
+    } else {
+      this._tone(860, 620, 0.045, 'sine', 0.11);
     }
   }
 

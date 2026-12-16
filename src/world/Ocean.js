@@ -13,7 +13,7 @@ export class Ocean {
     this.time = 0;
 
     const isLow = quality.tier === 'low';
-    const geo = new THREE.PlaneGeometry(6000, 6000, isLow ? 16 : 96, isLow ? 16 : 96);
+    const geo = new THREE.PlaneGeometry(6000, 6000, isLow ? 16 : 64, isLow ? 16 : 64);
     geo.rotateX(-Math.PI / 2);
 
     if (isLow) {
@@ -96,30 +96,52 @@ export class Ocean {
           float viewDist = length(viewVec);
           vec3 V = viewVec / max(viewDist, 0.001);
 
-          // Micro surface ripples
-          float rip = sin(vWorldPos.x * 0.22 + uTime * 1.9) * cos(vWorldPos.z * 0.25 - uTime * 1.5);
-          vec3 N = normalize(vNormal + vec3(rip * 0.06, 0.0, rip * 0.06));
+          // Multi-directional capillary normal perturbation (avoids grid artifacts)
+          vec2 uv = vWorldPos.xz;
+          float w1 = sin(dot(uv, vec2(0.19, 0.31)) + uTime * 2.1);
+          float w2 = sin(dot(uv, vec2(-0.37, 0.24)) - uTime * 2.65);
+          float w3 = sin(dot(uv, vec2(0.48, -0.52)) + uTime * 3.2);
+          float w4 = sin(dot(uv, vec2(-0.82, -0.44)) - uTime * 3.9);
+          vec3 N = normalize(vNormal + vec3(
+            (w1 * 0.042 + w2 * 0.032 + w3 * 0.02 + w4 * 0.012),
+            0.0,
+            (w1 * 0.035 - w2 * 0.038 + w3 * 0.018 - w4 * 0.014)
+          ));
 
           float r = length(vWorldPos.xz);
-          float shallowMask = 1.0 - smoothstep(245.0, 355.0, r);
+          float shallowMask = 1.0 - smoothstep(245.0, 368.0, r);
           vec3 waterCol = mix(uDeepColor, uShallowColor, shallowMask);
 
-          // Fresnel sky reflection
-          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-          waterCol = mix(waterCol, uSkyColor, clamp(fresnel * 0.82, 0.05, 0.85));
+          // Wave-crest subsurface emerald/teal light scattering (SSS)
+          float sssDot = pow(clamp(dot(V, -uSunDir + N * 0.55), 0.0, 1.0), 3.0);
+          float crestH = smoothstep(-0.15, 0.65, vWorldPos.y + 0.25);
+          waterCol += mix(vec3(0.02, 0.32, 0.44), vec3(0.06, 0.58, 0.66), shallowMask) * sssDot * (0.35 + crestH * 0.65);
 
-          // Specular glitter path
+          // Fresnel sky + horizon grazing reflection
+          float ndotv = max(dot(N, V), 0.0);
+          float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 4.2);
+          vec3 reflDir = reflect(-V, N);
+          vec3 envCol = mix(uSkyColor, uSunColor * 0.65 + uSkyColor * 0.55, pow(max(dot(reflDir, uSunDir), 0.0), 5.0));
+          waterCol = mix(waterCol, envCol, clamp(fresnel * 0.92, 0.04, 0.9));
+
+          // Realistic crisp solar glitter + soft bloom halo
           vec3 H = normalize(uSunDir + V);
-          float spec = pow(max(dot(N, H), 0.0), 96.0);
-          waterCol += uSunColor * spec * 1.35;
+          float ndoth = max(dot(N, H), 0.0);
+          float specCore = pow(ndoth, 240.0);
+          float specSpread = pow(ndoth, 34.0);
+          waterCol += uSunColor * (specCore * 2.4 + specSpread * 0.24);
 
-          // Shoreline foam band around island perimeter
-          float shoreDist = abs(r - 262.0);
-          float foamNoise = 0.5 + 0.5 * sin(vWorldPos.x * 0.18 + uTime * 2.4) * cos(vWorldPos.z * 0.18 - uTime * 2.0);
-          float foam = smoothstep(14.0, 0.0, shoreDist) * (0.45 + 0.55 * foamNoise);
-          waterCol = mix(waterCol, vec3(0.84, 0.96, 1.0), clamp(foam * 0.65, 0.0, 0.72));
+          // Organic multi-ring coastal surf & cellular foam around irregular coastline
+          float ang = atan(vWorldPos.z, vWorldPos.x);
+          float coastR = 262.0 + sin(ang * 3.0 + 0.5) * 22.0 + cos(ang * 5.0 - 0.8) * 14.0 + sin(ang * 8.0) * 7.0;
+          float shoreDist = abs(r - coastR);
+          float surfWave = sin(shoreDist * 0.65 - uTime * 2.8) * 0.5 + 0.5;
+          float foamDetail = (sin(dot(uv, vec2(0.38, 0.29)) + uTime * 2.1) * 0.5 + 0.5) *
+                             (sin(dot(uv, vec2(-0.54, 0.41)) - uTime * 1.9) * 0.5 + 0.5);
+          float foam = smoothstep(16.0, 0.0, shoreDist) * (0.38 + 0.62 * foamDetail * (0.45 + 0.55 * surfWave));
+          waterCol = mix(waterCol, vec3(0.86, 0.95, 1.0), clamp(foam * 0.72, 0.0, 0.78));
 
-          // Distance aerial fog
+          // Distance aerial perspective fog
           float fogFactor = 1.0 - exp(-pow(viewDist * uFogDensity, 2.0));
           waterCol = mix(waterCol, uFogColor, clamp(fogFactor, 0.0, 1.0));
 

@@ -7,6 +7,7 @@ export class Loop {
     this.frameId = 0;
     this.lastTime = 0;
     this.fps = 60;
+    this._smoothDt = 1 / 60;
     this._tick = this._tick.bind(this);
   }
 
@@ -51,7 +52,14 @@ export class Loop {
     if (!this.running) return;
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
-    const dt = Math.min(Math.max(rawDt, 0.0001), 0.05);
+    const clampedDt = Math.min(Math.max(rawDt, 0.001), 0.048);
+    if (this.isSoftwareGl) {
+      this._smoothDt = clampedDt;
+    } else {
+      const blend = clampedDt > this._smoothDt * 1.55 ? 0.38 : 0.72;
+      this._smoothDt += (clampedDt - this._smoothDt) * blend;
+    }
+    const dt = Math.min(Math.max(this._smoothDt, 0.002), 0.045);
     if (rawDt > 0) {
       this.fps = this.fps * 0.9 + (1 / rawDt) * 0.1;
     }

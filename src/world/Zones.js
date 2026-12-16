@@ -15,13 +15,37 @@ export class Zones {
     this.events = events;
 
     const wallGeo = new THREE.CylinderGeometry(1, 1, 80, 64, 1, true);
-    const wallMat = new THREE.MeshBasicMaterial({
-      color: 0xff3355,
+    this.wallMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0.16,
       side: THREE.DoubleSide,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: new THREE.Color(0xff3355) },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        void main() {
+          float scan = sin(vUv.y * 90.0 - uTime * 4.5) * 0.5 + 0.5;
+          float grid = sin(vUv.x * 160.0 + uTime * 1.2) * 0.5 + 0.5;
+          float groundRim = exp(-vUv.y * 12.0);
+          float topFade = 1.0 - smoothstep(0.65, 1.0, vUv.y);
+          float alpha = clamp((0.06 + scan * 0.08 + grid * 0.03 + groundRim * 0.34) * topFade, 0.0, 0.55);
+          gl_FragColor = vec4(uColor * (1.0 + groundRim * 0.9), alpha);
+        }
+      `,
     });
+    const wallMat = this.wallMat;
     this.wallMesh = new THREE.Mesh(wallGeo, wallMat);
     this.wallMesh.position.y = 36;
     this.wallMesh.visible = false;
@@ -71,6 +95,9 @@ export class Zones {
   }
 
   update(dt, state, playerPos) {
+    if (this.wallMat?.uniforms?.uTime) {
+      this.wallMat.uniforms.uTime.value += dt;
+    }
     const z = state.zone;
     if (!z.active || state.phase !== MATCH_PHASES.PLAY) return 0;
 

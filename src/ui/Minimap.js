@@ -28,7 +28,7 @@ export class Minimap {
     this.btn.addEventListener('click', () => this.events.emit('input:mapToggle'));
   }
 
-  update(playerPos, playerYaw, state, bots) {
+  update(playerPos, playerYaw, state, bots, bikes = null) {
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -103,6 +103,13 @@ export class Minimap {
       ctx.beginPath();
       ctx.arc(sx, sy, st.isVault ? 6 : 4.5, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    if (bikes && bikes.length) {
+      ctx.fillStyle = '#fbbf24';
+      for (const bk of bikes) {
+        ctx.fillRect(cx + bk.pos.x * scale - 2.5, cy + bk.pos.z * scale - 2.5, 5, 5);
+      }
     }
 
     if (bots && bots.length) {

@@ -10,8 +10,24 @@ export class Input {
     this.lastMouseX = 0;
     this.lastMouseY = 0;
 
+    // Drag-vs-click disambiguation so dragging to rotate camera NEVER fires accidentally
+    this._dragStartX = 0;
+    this._dragStartY = 0;
+    this._leftDownTime = 0;
+    this._lastLeftDownTime = 0;
+    this._leftDragged = false;
+    this._doubleHoldFire = false;
+    this._rightDownTime = 0;
+    this._rightDragged = false;
+    this._tapFireTimer = 0;
+    this.cursorNdcX = 0;
+    this.cursorNdcY = 0;
+
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
+    this._lookVelX = 0;
+    this._lookVelY = 0;
+    this.wheelDelta = 0;
     this.jumpBufferTimer = 0;
 
     // Touch / Mobile virtual inputs
@@ -45,7 +61,7 @@ export class Input {
       this.keys.add(e.code);
 
       if (firstPress) {
-        if (e.code === 'Space') this.jumpBufferTimer = 0.1;
+        if (e.code === 'Space') this.jumpBufferTimer = 0.16;
         if (e.code === 'KeyE') this.events.emit('input:interact');
         if (e.code === 'KeyR') this.events.emit('input:reload');
         if (e.code === 'KeyF') this.events.emit('input:melee');
@@ -53,13 +69,16 @@ export class Input {
         if (e.code === 'KeyC') this.events.emit('input:crouchToggle');
         if (e.code === 'ControlLeft' || e.code === 'ControlRight') this.events.emit('input:proneToggle');
         if (e.code === 'KeyB') this.events.emit('input:emoteToggle');
-        if (e.code === 'KeyQ' || e.code === 'KeyV') this.events.emit('input:shoulderSwap');
+        if (e.code === 'KeyX') this.events.emit('input:companionSkill');
+        if (e.code === 'KeyQ') this.events.emit('input:shoulderSwap');
+        if (e.code === 'KeyV') this.events.emit('input:cameraModeCycle');
         if (e.code === 'KeyL') this.events.emit('input:aimLockToggle');
         if (e.code === 'Digit1') this.events.emit('input:weapon', 0);
         if (e.code === 'Digit2') this.events.emit('input:weapon', 1);
         if (e.code === 'Digit3') this.events.emit('input:consumable');
         if (e.code === 'Tab' || e.code === 'KeyM') this.events.emit('input:mapToggle');
         if (e.code === 'KeyP') this.events.emit('input:ping');
+        if (e.code === 'KeyJ') this.events.emit('input:challengeToggle');
         if (e.code === 'Escape') {
           if (this.pointerLocked) {
             this.aimLockEnabled = false;
@@ -82,18 +101,42 @@ export class Input {
       if (e.button === 1) {
         e.preventDefault();
         this.events.emit('input:ping');
+        return;
       }
-      if ((e.button === 0 || e.button === 2) && !this.pointerLocked) {
+      if (!this.pointerLocked && (e.button === 0 || e.button === 2)) {
+        this.cursorNdcX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+        this.cursorNdcY = -(e.clientY / Math.max(1, window.innerHeight)) * 2 + 1;
         this.isDragging = true;
         this.lastMouseX = e.clientX;
         this.lastMouseY = e.clientY;
-        if (this.aimLockEnabled && e.button === 0) {
-          this.tryPointerLock();
+        this._dragStartX = e.clientX;
+        this._dragStartY = e.clientY;
+        if (e.button === 0) {
+          const now = performance.now();
+          const isDouble = now - this._lastLeftDownTime < 360;
+          this._lastLeftDownTime = now;
+          this._leftDownTime = now;
+          this._leftDragged = false;
+          this._lookVelX = 0;
+          this._lookVelY = 0;
+          if (isDouble) {
+            this._doubleHoldFire = true;
+            this._tapFireTimer = 0.2;
+          }
+          if (this.aimLockEnabled) {
+            this.tryPointerLock();
+          }
+        } else if (e.button === 2) {
+          this._rightDownTime = performance.now();
+          this._rightDragged = false;
         }
       }
     };
 
     h.mouseup = (e) => {
+      if (e.button === 0) {
+        this._doubleHoldFire = false;
+      }
       this.mouseButtons.delete(e.button);
       if (!this.mouseButtons.has(0) && !this.mouseButtons.has(2)) {
         this.isDragging = false;
@@ -104,14 +147,32 @@ export class Input {
       if (this.pointerLocked) {
         this.lookDeltaX += e.movementX || 0;
         this.lookDeltaY += e.movementY || 0;
-      } else if (this.isDragging) {
-        const dx = e.clientX - this.lastMouseX;
-        const dy = e.clientY - this.lastMouseY;
-        this.lastMouseX = e.clientX;
-        this.lastMouseY = e.clientY;
-        this.lookDeltaX += dx;
-        this.lookDeltaY += dy;
+      } else {
+        this.cursorNdcX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+        this.cursorNdcY = -(e.clientY / Math.max(1, window.innerHeight)) * 2 + 1;
+        if (this.isDragging) {
+          const dx = e.clientX - this.lastMouseX;
+          const dy = e.clientY - this.lastMouseY;
+          this.lastMouseX = e.clientX;
+          this.lastMouseY = e.clientY;
+          this.lookDeltaX += dx;
+          this.lookDeltaY += dy;
+
+          const totalMoved = Math.hypot(e.clientX - this._dragStartX, e.clientY - this._dragStartY);
+          if (totalMoved > 4.5) {
+            if (this.mouseButtons.has(0)) {
+              this._leftDragged = true;
+              this._lastLeftDownTime = 0; // dragging single-click resets double-click timer cleanly
+            }
+            if (this.mouseButtons.has(2)) this._rightDragged = true;
+          }
+        }
       }
+    };
+
+    h.wheel = (e) => {
+      if (e.target !== this.canvas) return;
+      this.wheelDelta += Math.sign(e.deltaY) * Math.min(120, Math.abs(e.deltaY));
     };
 
     h.contextmenu = (e) => {
@@ -128,6 +189,10 @@ export class Input {
       this.keys.clear();
       this.mouseButtons.clear();
       this.isDragging = false;
+      this._leftDragged = false;
+      this._rightDragged = false;
+      this._doubleHoldFire = false;
+      this._tapFireTimer = 0;
     };
 
     window.addEventListener('keydown', h.keydown);
@@ -135,6 +200,7 @@ export class Input {
     window.addEventListener('mousedown', h.mousedown);
     window.addEventListener('mouseup', h.mouseup);
     window.addEventListener('mousemove', h.mousemove);
+    window.addEventListener('wheel', h.wheel, { passive: true });
     window.addEventListener('contextmenu', h.contextmenu);
     document.addEventListener('pointerlockchange', h.pointerlockchange);
     window.addEventListener('blur', h.blur);
@@ -194,15 +260,21 @@ export class Input {
   }
 
   triggerJump() {
-    this.jumpBufferTimer = 0.1;
+    this.jumpBufferTimer = 0.16;
   }
 
   update(dt, settings) {
     if (this.jumpBufferTimer > 0) {
       this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
     }
+    if (this._tapFireTimer > 0) {
+      this._tapFireTimer = Math.max(0, this._tapFireTimer - dt);
+    }
 
-    const sens = (settings?.sensitivity || 1.0) * 0.0024;
+    const baseMult = this.pointerLocked ? 0.0032 : 0.0054;
+    const rawSwipeMag = Math.hypot(this.lookDeltaX, this.lookDeltaY);
+    const accelBoost = !this.pointerLocked ? 1 + Math.min(0.95, Math.pow(rawSwipeMag, 0.85) * 0.02) : 1.0;
+    const sens = (settings?.sensitivity || 1.0) * baseMult * accelBoost;
     const invertY = settings?.invertY ? -1 : 1;
 
     // Poll Gamepad API
@@ -262,28 +334,66 @@ export class Input {
       moveY /= mag;
     }
 
+    if (this.isDragging) {
+      const instVelX = this.lookDeltaX / Math.max(dt, 0.008);
+      const instVelY = this.lookDeltaY / Math.max(dt, 0.008);
+      const velAlpha = 1 - Math.exp(-32 * dt);
+      const clampX = Math.max(-2600, Math.min(2600, instVelX));
+      const clampY = Math.max(-1800, Math.min(1800, instVelY));
+      this._lookVelX += (clampX - this._lookVelX) * velAlpha;
+      this._lookVelY += (clampY - this._lookVelY) * velAlpha;
+    } else if (!this.pointerLocked) {
+      // Silky orbit glide inertia after releasing touchpad/mouse swipe
+      const decay = Math.exp(-8.5 * dt);
+      this._lookVelX *= decay;
+      this._lookVelY *= decay;
+      if (Math.abs(this._lookVelX) > 1.8 || Math.abs(this._lookVelY) > 1.8) {
+        this.lookDeltaX += this._lookVelX * dt;
+        this.lookDeltaY += this._lookVelY * dt;
+      } else {
+        this._lookVelX = 0;
+        this._lookVelY = 0;
+      }
+    }
+
     const lookX = (this.lookDeltaX + this.touch.lookDX + this.touch.gyroDX + padLookX * 4) * sens;
     const lookY = (this.lookDeltaY + this.touch.lookDY + this.touch.gyroDY + padLookY * 4) * sens * invertY;
+    const wheel = this.wheelDelta;
 
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
+    this.wheelDelta = 0;
     this.touch.lookDX = 0;
     this.touch.lookDY = 0;
     this.touch.gyroDX = 0;
     this.touch.gyroDY = 0;
 
+    // In free-cursor mode: Single click/drag orbits view ONLY; Double-click (or hold after double-click) shoots!
+    const now = performance.now();
+    const mouseLeftFire = this.pointerLocked
+      ? this.mouseButtons.has(0)
+      : this._tapFireTimer > 0 || (this._doubleHoldFire && this.mouseButtons.has(0));
+    const mouseRightAds = this.pointerLocked
+      ? this.mouseButtons.has(2)
+      : this.mouseButtons.has(2) && !this._rightDragged && now - this._rightDownTime > 45;
+
     return {
       moveX,
       moveY,
       sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touch.sprint || padSprint,
-      fire: this.mouseButtons.has(0) || this.touch.firing || padFire,
-      ads: this.mouseButtons.has(2) || this.touch.ads || padAds,
+      wheelie: this.keys.has('KeyC'),
+      fire: mouseLeftFire || this.touch.firing || padFire,
+      ads: mouseRightAds || this.touch.ads || padAds,
       freeLook: this.keys.has('AltLeft') || this.keys.has('AltRight'),
       peekLeft: this.keys.has('KeyZ'),
-      peekRight: this.keys.has('KeyX'),
+      peekRight: this.keys.has('KeyN'),
       jumpQueued: this.jumpBufferTimer > 0,
       lookX,
       lookY,
+      wheel,
+      pointerLocked: this.pointerLocked,
+      cursorNdcX: this.pointerLocked ? 0 : this.cursorNdcX,
+      cursorNdcY: this.pointerLocked ? 0 : this.cursorNdcY,
     };
   }
 
@@ -298,6 +408,7 @@ export class Input {
     window.removeEventListener('mousedown', h.mousedown);
     window.removeEventListener('mouseup', h.mouseup);
     window.removeEventListener('mousemove', h.mousemove);
+    window.removeEventListener('wheel', h.wheel);
     window.removeEventListener('contextmenu', h.contextmenu);
     document.removeEventListener('pointerlockchange', h.pointerlockchange);
     window.removeEventListener('blur', h.blur);

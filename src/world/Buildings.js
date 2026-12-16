@@ -10,20 +10,104 @@ export class Buildings {
     this.disposables = [];
     this.animatedTexs = [];
     this.zoneBeacons = new Map();
+    this.holoRings = [];
+    this.radars = [];
+    this.bioCores = [];
 
-    this.darkMat = new THREE.MeshStandardMaterial({ color: 0x0d1526, roughness: 0.72, metalness: 0.28 });
-    this.trimMat = new THREE.MeshStandardMaterial({ color: 0x1b2944, roughness: 0.42, metalness: 0.52 });
-    this.crateMat = new THREE.MeshStandardMaterial({ color: 0x1e2e49, roughness: 0.58, metalness: 0.3 });
-    this.windowMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 0.85,
-      roughness: 0.15,
-      metalness: 0.8,
+    const panelTex = this._makePanelTexture();
+    this.darkMat = new THREE.MeshStandardMaterial({
+      color: 0x15223b,
+      map: panelTex,
+      bumpMap: panelTex,
+      bumpScale: 0.045,
+      roughness: 0.44,
+      metalness: 0.54,
+      envMapIntensity: 1.3,
     });
-    this.disposables.push(this.darkMat, this.trimMat, this.crateMat, this.windowMat);
+    this.ceramicMat = new THREE.MeshStandardMaterial({
+      color: 0xe2ebf7,
+      map: panelTex,
+      bumpMap: panelTex,
+      bumpScale: 0.032,
+      roughness: 0.26,
+      metalness: 0.22,
+      envMapIntensity: 1.45,
+    });
+    this.trimMat = new THREE.MeshStandardMaterial({
+      color: 0x2a4063,
+      map: panelTex,
+      bumpMap: panelTex,
+      bumpScale: 0.038,
+      roughness: 0.28,
+      metalness: 0.74,
+      envMapIntensity: 1.4,
+    });
+    this.crateMat = new THREE.MeshStandardMaterial({ color: 0x1e2e49, roughness: 0.45, metalness: 0.44 });
+    this.windowMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x0c4a6e,
+      emissiveIntensity: 0.45,
+      roughness: 0.08,
+      metalness: 0.78,
+      envMapIntensity: 1.8,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    });
+    this.cleanLightMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+    this.disposables.push(panelTex, this.darkMat, this.ceramicMat, this.trimMat, this.crateMat, this.windowMat, this.cleanLightMat);
 
     this._buildAllZones();
+  }
+
+  _makePanelTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#d3dfec';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle brushed architectural aluminum grain
+    for (let x = 0; x < 256; x += 2) {
+      ctx.fillStyle = x % 4 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.035)';
+      ctx.fillRect(x, 0, 1, 256);
+    }
+
+    // Recessed panel seams with beveled inner highlight + micro corner fasteners
+    ctx.strokeStyle = 'rgba(10, 18, 34, 0.34)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i <= 256; i += 64) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, 256);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(256, i);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1;
+    for (let y = 0; y < 256; y += 64) {
+      for (let x = 0; x < 256; x += 64) {
+        ctx.strokeRect(x + 2, y + 2, 60, 60);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+        ctx.fillRect(x + 6, y + 6, 3, 3);
+        ctx.fillRect(x + 55, y + 6, 3, 3);
+        ctx.fillRect(x + 6, y + 55, 3, 3);
+        ctx.fillRect(x + 55, y + 55, 3, 3);
+      }
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.fillRect(4, 4, 56, 56);
+    ctx.fillRect(132, 132, 56, 56);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    return tex;
   }
 
   _makeSignTexture(zoneName, section, accentHex) {
@@ -74,8 +158,9 @@ export class Buildings {
     const geo = new THREE.BoxGeometry(w, h, d);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(lx, ly, lz);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    const isStructural = withCollider || (h >= 0.4 && Math.max(w, d) >= 0.45 && mat !== this.windowMat);
+    mesh.castShadow = isStructural;
+    mesh.receiveShadow = mat !== this.cleanLightMat && mat !== this.windowMat;
     group.add(mesh);
     this.disposables.push(geo);
 
@@ -103,70 +188,115 @@ export class Buildings {
     const accentMat = new THREE.MeshStandardMaterial({
       color: st.accent,
       emissive: st.accent,
-      emissiveIntensity: 1.75,
-      roughness: 0.18,
+      emissiveIntensity: 1.05,
+      roughness: 0.22,
     });
     this.disposables.push(accentMat);
 
-    // Raised metallic floor deck
-    const padGeo = new THREE.BoxGeometry(14.0, 0.24, 14.0);
-    const pad = new THREE.Mesh(padGeo, this.trimMat);
+    // Cleanroom Titanium Floor Deck with glowing bio-sector trim
+    const padGeo = new THREE.BoxGeometry(14.8, 0.24, 14.8);
+    const pad = new THREE.Mesh(padGeo, this.ceramicMat);
     pad.position.y = 0.04;
     pad.receiveShadow = true;
     g.add(pad);
     this.disposables.push(padGeo);
 
-    this._addBox(g, cx, cy, cz, rotY, 0, 0.165, 6.95, 14.0, 0.04, 0.1, accentMat, false);
-    this._addBox(g, cx, cy, cz, rotY, 0, 0.165, -6.95, 14.0, 0.04, 0.1, accentMat, false);
+    this._addBox(g, cx, cy, cz, rotY, 0, 0.165, 7.32, 14.8, 0.04, 0.12, accentMat, false);
+    this._addBox(g, cx, cy, cz, rotY, 0, 0.165, -7.32, 14.8, 0.04, 0.12, accentMat, false);
+    this._addBox(g, cx, cy, cz, rotY, -7.32, 0.165, 0, 0.12, 0.04, 14.8, accentMat, false);
+    this._addBox(g, cx, cy, cz, rotY, 7.32, 0.165, 0, 0.12, 0.04, 14.8, accentMat, false);
 
     if (st.buildingStyle === 'plaza') {
-      for (const sx of [-5.2, 5.2]) {
-        for (const sz of [-5.2, 5.2]) {
-          this._addBox(g, cx, cy, cz, rotY, sx, 2.2, sz, 0.72, 4.4, 0.72, this.darkMat, true);
-          this._addBox(g, cx, cy, cz, rotY, sx, 4.48, sz, 0.95, 0.16, 0.95, accentMat, false);
-          this._addBox(g, cx, cy, cz, rotY, sx, 5.2, sz, 0.1, 1.4, 0.1, this.trimMat, false);
+      for (const sx of [-5.5, 5.5]) {
+        for (const sz of [-5.5, 5.5]) {
+          this._addBox(g, cx, cy, cz, rotY, sx, 2.3, sz, 0.72, 4.6, 0.72, this.ceramicMat, true);
+          this._addBox(g, cx, cy, cz, rotY, sx, 4.68, sz, 1.05, 0.18, 1.05, accentMat, false);
+          this._addBox(g, cx, cy, cz, rotY, sx, 5.4, sz, 0.12, 1.5, 0.12, this.trimMat, false);
         }
       }
-      this._addBox(g, cx, cy, cz, rotY, 0, 4.5, -5.2, 10.4, 0.28, 0.38, this.trimMat, false);
-      this._addBox(g, cx, cy, cz, rotY, -3.6, 0.62, 3.0, 2.0, 1.1, 0.55, this.crateMat, true);
-      this._addBox(g, cx, cy, cz, rotY, 3.6, 0.62, 3.0, 2.0, 1.1, 0.55, this.crateMat, true);
+      this._addBox(g, cx, cy, cz, rotY, 0, 4.7, -5.5, 11.4, 0.34, 0.48, this.ceramicMat, false);
+      this._addBox(g, cx, cy, cz, rotY, -4.1, 0.62, 3.3, 1.9, 1.1, 0.55, this.crateMat, true);
+      this._addBox(g, cx, cy, cz, rotY, 4.1, 0.62, 3.3, 1.9, 1.1, 0.55, this.crateMat, true);
 
       const signTex = this._makeSignTexture(st.zoneName, st.section, st.accent);
       const signMat = new THREE.MeshBasicMaterial({ map: signTex });
       this.disposables.push(signMat);
-      this._addBox(g, cx, cy, cz, rotY, 0, 4.5, -4.92, 7.0, 1.18, 0.08, signMat, false);
+      this._addBox(g, cx, cy, cz, rotY, 0, 4.7, -5.18, 7.6, 1.24, 0.08, signMat, false);
     } else {
-      const wallH = 4.4;
-      this._addBox(g, cx, cy, cz, rotY, 0, 1.5, -5.0, 11.4, 3.0, 0.48, this.darkMat, true);
-      this._addBox(g, cx, cy, cz, rotY, 0, 3.55, -5.0, 10.4, 0.72, 0.36, this.windowMat, false);
-      this._addBox(g, cx, cy, cz, rotY, 0, 4.15, -5.0, 11.4, 0.48, 0.52, this.darkMat, false);
-      this._addBox(g, cx, cy, cz, rotY, 0, 3.9, -4.68, 10.4, 0.09, 0.06, accentMat, false);
+      const wallH = 4.6;
+      // Sleek Titanium-Clad Cleanroom Rear Core + Upper Observation Ribbon Glass
+      this._addBox(g, cx, cy, cz, rotY, 0, 1.35, -5.4, 12.2, 2.7, 0.48, this.ceramicMat, true);
+      this._addBox(g, cx, cy, cz, rotY, 0, 3.45, -5.4, 11.2, 1.2, 0.18, this.windowMat, false);
+      this._addBox(g, cx, cy, cz, rotY, 0, 4.32, -5.4, 12.2, 0.52, 0.54, this.trimMat, true);
+      this._addBox(g, cx, cy, cz, rotY, 0, 4.02, -5.06, 11.2, 0.09, 0.06, accentMat, false);
 
-      for (const side of [-5.4, 5.4]) {
-        this._addBox(g, cx, cy, cz, rotY, side, wallH / 2, -3.0, 0.48, wallH, 3.9, this.darkMat, true);
-        this._addBox(g, cx, cy, cz, rotY, side, wallH / 2, 3.0, 0.48, wallH, 3.9, this.darkMat, true);
-        this._addBox(g, cx, cy, cz, rotY, side, 2.6, 0, 0.32, 0.6, 1.8, this.windowMat, false);
+      // Panoramic Side Curtain Glass Bays + Open Drive-Through Side Breezeways (impossible to trap camera or bike!)
+      for (const side of [-5.8, 5.8]) {
+        this._addBox(g, cx, cy, cz, rotY, side, wallH / 2, -4.4, 0.54, wallH, 2.2, this.ceramicMat, true);
+        this._addBox(g, cx, cy, cz, rotY, side, wallH / 2, 4.4, 0.54, wallH, 2.2, this.ceramicMat, true);
+        // Panoramic translucent bio-glass partition with open middle walkway/sightline
+        this._addBox(g, cx, cy, cz, rotY, side, 2.7, 0, 0.14, 2.6, 6.2, this.windowMat, false);
+        this._addBox(g, cx, cy, cz, rotY, side, 4.35, 0, 0.42, 0.45, 6.8, this.trimMat, false);
       }
 
-      this._addBox(g, cx, cy, cz, rotY, -3.9, wallH / 2, 5.0, 3.2, wallH, 0.52, this.darkMat, true);
-      this._addBox(g, cx, cy, cz, rotY, 3.9, wallH / 2, 5.0, 3.2, wallH, 0.52, this.darkMat, true);
+      // Wide Open Front Cleanroom Portal (9.2m clear span so bikes sweep smoothly in/out!) + Illuminated Corner Columns
+      this._addBox(g, cx, cy, cz, rotY, -5.0, wallH / 2, 5.4, 1.8, wallH, 0.58, this.ceramicMat, true);
+      this._addBox(g, cx, cy, cz, rotY, 5.0, wallH / 2, 5.4, 1.8, wallH, 0.58, this.ceramicMat, true);
+      this._addBox(g, cx, cy, cz, rotY, -5.92, wallH / 2, 5.4, 0.08, wallH * 0.88, 0.1, accentMat, false);
+      this._addBox(g, cx, cy, cz, rotY, 5.92, wallH / 2, 5.4, 0.08, wallH * 0.88, 0.1, accentMat, false);
+      this._addBox(g, cx, cy, cz, rotY, 0, wallH + 0.1, 5.4, 12.0, 0.46, 0.62, this.trimMat, false);
 
-      // Stepped architectural roof + glowing fascia + tall aerial spire (visible from aircraft at 450m)
-      this._addBox(g, cx, cy, cz, rotY, 0, wallH + 0.22, 0, 12.2, 0.4, 11.0, this.trimMat, false);
-      this._addBox(g, cx, cy, cz, rotY, 0, wallH + 0.65, -0.4, 9.2, 0.45, 8.2, this.darkMat, false);
-      this._addBox(g, cx, cy, cz, rotY, 0, wallH + 0.16, 5.56, 12.2, 0.14, 0.1, accentMat, false);
-      this._addBox(g, cx, cy, cz, rotY, 3.6, wallH + 2.4, -2.8, 0.16, 4.0, 0.16, this.trimMat, false);
-      this._addBox(g, cx, cy, cz, rotY, 3.6, wallH + 4.5, -2.8, 0.42, 0.42, 0.42, accentMat, false);
+      // Stepped Titanium Perimeter Canopy + Translucent Glass Atrium Skylight + Overhead Cleanroom Strip Lights
+      this._addBox(g, cx, cy, cz, rotY, 0, wallH + 0.25, -4.5, 12.6, 0.44, 2.0, this.ceramicMat, true);
+      this._addBox(g, cx, cy, cz, rotY, 0, wallH + 0.25, 4.5, 12.6, 0.44, 2.0, this.ceramicMat, true);
+      this._addBox(g, cx, cy, cz, rotY, 0, wallH + 0.35, 0, 9.6, 0.12, 7.6, this.windowMat, false);
+      this._addBox(g, cx, cy, cz, rotY, -2.6, wallH + 0.18, 0, 0.28, 0.08, 7.2, this.cleanLightMat, false);
+      this._addBox(g, cx, cy, cz, rotY, 2.6, wallH + 0.18, 0, 0.28, 0.08, 7.2, this.cleanLightMat, false);
+      this._addBox(g, cx, cy, cz, rotY, 0, wallH + 0.2, 5.75, 12.6, 0.14, 0.12, accentMat, false);
+
+      // Rooftop Research Comms Spire + Rotating Dish Array + Cryo Bio-Reactor Column
+      this._addBox(g, cx, cy, cz, rotY, 4.0, wallH + 2.4, -4.2, 0.18, 4.2, 0.18, this.trimMat, false);
+      this._addBox(g, cx, cy, cz, rotY, 4.0, wallH + 4.6, -4.2, 0.46, 0.46, 0.46, accentMat, false);
+
+      const radarDish = new THREE.Group();
+      radarDish.position.set(-3.6, wallH + 1.0, -4.2);
+      const dishPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.9, 10), this.trimMat);
+      const dishBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.18, 0.32, 16), this.ceramicMat);
+      dishBowl.position.set(0, 0.55, 0.15);
+      dishBowl.rotation.x = Math.PI * 0.32;
+      const dishFeed = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), accentMat);
+      dishFeed.position.set(0, 0.88, 0.42);
+      radarDish.add(dishPedestal, dishBowl, dishFeed);
+      g.add(radarDish);
+      this.disposables.push(dishPedestal.geometry, dishBowl.geometry, dishFeed.geometry);
+      this.radars.push({ mesh: radarDish, speed: (st.pos[0] >= 0 ? 1 : -1) * 0.85 });
+
+      // Exterior Lab Cryo Coolant Tank paired alongside rear corner
+      const tankGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 2.4, 16), this.windowMat);
+      tankGlass.position.set(-4.8, 1.5, -4.3);
+      const tankCore = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.9, 14), accentMat);
+      tankCore.position.set(-4.8, 1.5, -4.3);
+      const tankCapTop = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.25, 16), this.trimMat);
+      tankCapTop.position.set(-4.8, 2.75, -4.3);
+      const tankCapBot = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.25, 16), this.trimMat);
+      tankCapBot.position.set(-4.8, 0.25, -4.3);
+      g.add(tankGlass, tankCore, tankCapTop, tankCapBot);
+      this.disposables.push(tankGlass.geometry, tankCore.geometry, tankCapTop.geometry, tankCapBot.geometry);
+      this.bioCores.push({ mesh: tankCore, phase: st.pos[0] * 0.1 });
 
       const signTex = this._makeSignTexture(st.zoneName, st.section, st.accent);
       const signMat = new THREE.MeshBasicMaterial({ map: signTex });
       this.disposables.push(signMat);
       this.animatedTexs.push(signTex);
-      this._addBox(g, cx, cy, cz, rotY, 0, wallH + 0.78, 5.15, 6.2, 0.98, 0.12, signMat, false);
+      this._addBox(g, cx, cy, cz, rotY, 0, wallH + 0.78, 5.5, 6.8, 1.05, 0.12, signMat, false);
 
-      // Interior tactical cover blocks
-      this._addBox(g, cx, cy, cz, rotY, -3.4, 0.58, 1.9, 1.5, 1.15, 0.72, this.crateMat, true);
-      this._addBox(g, cx, cy, cz, rotY, 3.4, 0.58, 1.9, 1.5, 1.15, 0.72, this.crateMat, true);
+      // Rooftop HVAC & cleanroom air-handling unit
+      this._addBox(g, cx, cy, cz, rotY, 0, wallH + 0.85, -4.5, 3.2, 0.65, 1.5, this.ceramicMat, false);
+      this._addBox(g, cx, cy, cz, rotY, 0, wallH + 1.22, -4.5, 2.4, 0.14, 1.1, this.darkMat, false);
+
+      // Exterior flanking research console planters / bollards (kept outside interior bay)
+      this._addBox(g, cx, cy, cz, rotY, -4.6, 0.58, 3.0, 1.3, 1.05, 0.62, this.crateMat, true);
+      this._addBox(g, cx, cy, cz, rotY, 4.6, 0.58, 3.0, 1.3, 1.05, 0.62, this.crateMat, true);
     }
 
     // Tall translucent aerial drop beacon (visible from 450m altitude)
@@ -182,8 +312,24 @@ export class Buildings {
     const beacon = new THREE.Mesh(beaconGeo, beaconMat);
     beacon.position.set(0, 96, 0);
     g.add(beacon);
+
+    // Next-Gen Orbiting Holographic Telemetry Rings floating above station roofs
+    const holoRingGeo = new THREE.TorusGeometry(2.6, 0.08, 8, 28);
+    const holoRingMat = new THREE.MeshBasicMaterial({
+      color: st.accent,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const holoRing = new THREE.Mesh(holoRingGeo, holoRingMat);
+    holoRing.position.set(0, 7.6, 0);
+    holoRing.rotation.x = Math.PI * 0.36;
+    g.add(holoRing);
+    this.holoRings.push({ mesh: holoRing, speed: (st.pos[0] >= 0 ? 1 : -1) * 1.15, phase: st.pos[1] * 0.05 });
+
     this.zoneBeacons.set(st.id, { mesh: beacon, mat: beaconMat });
-    this.disposables.push(beaconGeo, beaconMat);
+    this.disposables.push(beaconGeo, beaconMat, holoRingGeo, holoRingMat);
 
     this.scene.add(g);
   }
@@ -207,6 +353,18 @@ export class Buildings {
   update(dt) {
     for (const t of this.animatedTexs) {
       t.offset.x = (t.offset.x + dt * 0.035) % 1;
+    }
+    this._holoTime = (this._holoTime || 0) + dt;
+    for (const hr of this.holoRings) {
+      hr.mesh.rotation.y += dt * hr.speed;
+      hr.mesh.position.y = 7.6 + Math.sin(this._holoTime * 2.2 + hr.phase) * 0.45;
+    }
+    for (const rd of this.radars) {
+      rd.mesh.rotation.y += dt * rd.speed;
+    }
+    for (const bc of this.bioCores) {
+      const pulse = 1 + Math.sin(this._holoTime * 3.1 + bc.phase) * 0.08;
+      bc.mesh.scale.set(pulse, 1, pulse);
     }
   }
 
